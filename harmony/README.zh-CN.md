@@ -51,6 +51,28 @@ hdc list targets
 宿主模板在 `example/host`，修改请在模板中完成。临时工程位于 `example/build/host`，每次打包会重建。
 真机安装需要符合设备策略的签名，构建脚本不读签名证书。
 
+## 比较玻璃与模糊的开销
+
+在 `harmony/` 运行 `python tools/hap.py x86_64 --release` 构建未签名的优化版示例。
+ARM64 使用 `arm64-v8a`。此选项同时切换 Kotlin/Native 和 ArkUI 的构建模式，
+不执行签名或发布，也不覆盖调试版产物。`--tests` 只适用于调试版。
+
+在同一设备和构建上，分别打开、关闭首页的 **Glass and blur**。进入 **Controls and preferences**，
+预热一次后，从左向右拖动约三分之一屏幕再松开，让页面回弹。每份文本 HiTrace 只录一次手势。
+在 1280 × 2832 的模拟器上可用以下命令复现。其他分辨率需调整坐标。
+
+```bash
+app_pid=$(hdc shell pidof io.github.jimmywang0417.miuix | tr -d '\r\n')
+hdc shell hitrace --trace_begin -b 32768 graphic
+hdc shell uitest uiInput swipe 140 1150 615 1150 380
+hdc shell hitrace --trace_finish -o /data/local/tmp/miuix-drag.trace
+hdc file recv /data/local/tmp/miuix-drag.trace drag.trace
+python tools/frame_stats.py --pid "$app_pid" drag.trace
+```
+
+脚本从该进程的触摸按下到抬起之间提取 `NativeWindowFlushBuffer`，计算提交频率和间隔分布。
+这些数据无法直接得出屏幕实际显示帧率、GPU 耗时或功耗。原始 trace 可能含有其他进程的信息，请留在本地。
+
 ## 独立引用
 
 参考 [consumer](consumer) 的 CPF 构建和仓库顺序。该工程仅从 Maven Local 获取
@@ -90,7 +112,7 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
 
 ```bash
 git fetch upstream --tags
-git switch -c review/miuix-update feat/harmonyos
+git switch -c review/miuix-update main
 git log --oneline HEAD..upstream/main
 git diff HEAD...upstream/main -- 'miuix-*' example/shared gradle
 ```
@@ -100,8 +122,29 @@ git diff HEAD...upstream/main -- 'miuix-*' example/shared gradle
 只对已审查的源码重新计算 UTF-8、LF 换行的 SHA-256。重新执行双架构、独立消费者、
 模拟器及[原平台回归](PORTING.md)，验收后再合并。不要批量重置摘要。
 
-[Linux 工作流](../.github/workflows/harmonyos.yml) 支持推送、PR、手动触发。
+## GitHub Actions
+
+[PR Gate](../.github/workflows/pr-gate.yml) 在分支推送和 PR 上按路径选择任务。
+只改说明文档时仍返回 `gate`。共享源码、构建脚本、工作流或未知目录的改动触发全量验证。
+给 PR 添加 `ci/full` 标签或手动运行 PR Gate 也会全量验证。手动运行时可用 `no_cache` 禁用远程缓存。
+
+[Matrix CI](../.github/workflows/matrix-ci.yml) 检查格式、Android 测试包与未签名示例、
+Linux 桌面测试、Windows 编译、JS 和 Wasm 浏览器测试、macOS 原生测试及 iOS 模拟器测试链接。
+[HarmonyOS](../.github/workflows/harmonyos.yml) 在 Linux 构建双架构，运行 Python 和 JVM 测试，
+校验 Maven ZIP，并从解压后的仓库编译独立消费者。两个工作流也可各自手动运行。
+
+从运行页面的 **Artifacts** 下载产物和报告，保留 7 天。安装前可用同目录的 SHA-256 文件核对完整性。
+
+| 名称 | 内容 |
+| --- | --- |
+| `miuix-harmony-unsigned` | ARM64、x64 示例和独立的 x64 测试 HAP |
+| `miuix-local-maven` | 十个库、双架构 KLIB、源码、元数据与声明 |
+| `miuix-android-unsigned` | 未签名 Android 调试示例 APK |
+| `reports-*` | 对应任务生成的测试或构建报告 |
+
+原生测试需要在模拟器上另行运行。CI 不签名、不发布。同步时请检查
+[上游工作流存档](../.github/upstream-workflows)，避免把自动发布和通知任务重新放入活动目录。
+
 [linux.sh](tools/linux.sh) 校验工具链摘要。优先使用仓库变量 `HARMONY_TOOLS_URL`
 提供有权使用且摘要匹配的原版工具压缩包，未设置时使用锁定摘要的公开分卷。
-SDK 及编译工具需遵循各自分发条款。工作流构建 ARM64 示例与 x64 测试 HAP，
-运行 Python、JVM 和消费者检查。模拟器测试需另行执行。独立 Android 任务沿用原仓库构建。
+SDK 及编译工具需遵循各自分发条款。

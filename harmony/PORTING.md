@@ -2,7 +2,7 @@
 
 ## 基线
 
-- origin 与 upstream 的 main 同为 11f6898c（0.9.5，rc06 后 48 个提交）。对比 v0.9.5-rc03，共 93 个提交，十个 miuix-* 模块中有 522 个文件变化。模块名未变。上游使用 Kotlin 2.5.0、Compose 1.13.0、AGP 9.5.3、Gradle 9.9.4。
+- 开始适配时，origin 与 upstream 的 main 同为 11f6898c（0.9.5，rc06 后 48 个提交）。对比 v0.9.5-rc03，共 93 个提交，十个 miuix-* 模块中有 522 个文件变化。模块名未变。上游使用 Kotlin 2.5.0、Compose 1.13.0、AGP 9.5.3、Gradle 9.9.4。
 - 阅读 dzhz 的 0ea9f9b 构建、源码锁、适配脚本、平台入口、策略测试和 Actions 51987387473。该次运行的 hap、test 成功，仅作基线。这里独立实现，保留上游模块边界，不引入 GPL 源文件。
 - 对照 compose-dzhz-ui 8ef8f3e、oh-tpc/miuix 2221764、oh-tpc/MaterialKolor 3a278a6 和 CPF-KMP-CMP/kmp-cmp-example 884be2f。社区示例版本和模块结构不同，采用本机有双 ABI KLIB 的 CPF 版本。
 - 新版 Skiko 已标注 hasPathColorFilterBug。新增的 BackdropRecordings 与 GlassNavigationBarInsets 分别需要线程隔离和导航栏适配。新版 squircle 已不引用 BakedSquircleSdf，直接编译当前形状和着色器源码。旧版按文件匹配的改写规则不能原样沿用。
@@ -17,7 +17,7 @@
 
 ## 本次验收的范围
 
-构建和接入方法见[中文说明](README.zh-CN.md)与[英文说明](README.md)。以 `11f6898c` 为基线，根构建、原有工作流和原平台源码未改动。鸿蒙代码仅在 `harmony/`，新增工作流位于 `.github/workflows/harmonyos.yml`。目录名、包名和库之间的依赖边界保留。示例以共享库形式链接十个模块。KLIB 编译通过不等于该库的每个 API 均经过真机调用。
+构建和接入方法见[中文说明](README.zh-CN.md)与[英文说明](README.md)。以 `11f6898c` 为基线，根构建和原平台源码未改动。鸿蒙代码在 `harmony/`，下游工作流在 [workflows](../.github/workflows)，原工作流保存在 [upstream-workflows](../.github/upstream-workflows)。目录名、包名和库之间的依赖边界保留。示例以共享库形式链接十个模块。KLIB 编译通过不等于该库的每个 API 均经过真机调用。
 
 | 模块 | ARM64 / x64 KLIB | 实现与验证边界 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| Android | Windows 本机未安装 Android SDK，首次构建在 SDK 检查处终止。[Linux 上的 Android Example](https://github.com/JimmyWang0417/miuix/actions/runs/52061893992/job/160976732035) 已通过 unsigned assembleDebug |
+| Android | Windows 本机未安装 Android SDK，首次构建在 SDK 检查处终止。[Linux 上的 Android Example](https://github.com/xjtu-dzhz/miuix-ohos/actions/runs/52070377010/job/161003656587) 已通过 assembleAndroidTest、未签名 assembleDebug 和 APK 完整性检查 |
 | Desktop JVM | 667 项通过，失败、错误和跳过均为 0。统计范围是根工程各库 desktopTest 报告 |
 | JS / WasmJS | 两项 Kotlin 编译任务通过。未执行浏览器端 UI 自动化 |
 | iOS / macOS | 原目标和构建配置保留。当前 Windows 环境未进行 Apple 编译和运行 |
@@ -54,10 +54,28 @@
 | OHOS 原生测试 | x64 模拟器中 25 个套件、183 项通过，0 跳过。包括导航 127、玻璃 42、图标 6、UI 8。通过独立测试 HAP 调用 Kotlin/Native 的测试运行器。命令行直接运行 kexe 时系统动态链接器无法加载 Ark 运行库。ARM64 仅编译测试源码 |
 | 链接与打包 | ARM64 与 x64 分别输出 libkn.so、libentry.so 和未签名调试 HAP，校验 ELF 架构、ArkTS 字节码、模块清单、许可证资源和 ZIP 校验和通过 |
 | 模拟器 | x86_64 手机模拟器安装并启动。验证深色和配色切换、玻璃及模糊、控件及偏好页、滑动返回、单次系统返回、玻璃弹窗、菜单选择、普通和玻璃底部抽屉、全屏进入与退出。TextField 和 SearchBar 已渲染，未做输入法组合输入的全量验证 |
-| CI | [7ca0ca30 的 Linux 记录](https://github.com/JimmyWang0417/miuix/actions/runs/52061893992) 中 Android 和 OHOS 均通过，已上传 ARM64 示例、x64 测试 HAP、Maven ZIP 和 JVM 报告。该次运行早于背景和窗口尺寸修复，后续记录以[分支工作流](https://github.com/JimmyWang0417/miuix/actions/workflows/harmonyos.yml?query=branch%3Afeat%2Fharmonyos)为准 |
+| CI | [7ca0ca30 的 Linux 记录](https://github.com/xjtu-dzhz/miuix-ohos/actions/runs/52061893992) 中 Android 和 OHOS 均通过，已上传 ARM64 示例、x64 测试 HAP、Maven ZIP 和 JVM 报告。该次运行早于背景和窗口尺寸修复，后续记录见 [PR Gate](https://github.com/xjtu-dzhz/miuix-ohos/actions/workflows/pr-gate.yml) |
 | Maven | 本地版本 `io.github.jimmywang0417:miuix-*:0.9.5-ohos.1-SNAPSHOT`。10 个根发布与 20 个 ABI 发布逐项检查 POM、Gradle 元数据、源码归档、KLIB 和模块依赖。独立消费者从 Maven Local 和解压到空目录的 ZIP 各编译双架构通过 |
 
 首次启动曾因协程主线程尚未注册而崩溃，已在创建控制器前初始化。模拟器复测还发现过转场后的透明背景和只有遮罩的抽屉。已为示例页面增加独立背景，在库内为无效 dp 尺寸增加像素换算，并逐项复测。构建仍可能输出第三方多语言资源重名、HAR sourceMapsPath 缺失与编译器目标特性警告。
+
+### 模拟器侧滑采样
+
+HarmonyOS 6.1.0.126、x86_64 手机模拟器、1280 × 2832、60 Hz。进入控件页，预热后向右拖动约三分之一屏并回弹。
+每种配置采集三次，表中为每次操作期间统计值的中位数。[采集步骤](README.zh-CN.md#比较玻璃与模糊的开销)
+使用 HiTrace 的 `graphic` 类别，仅计入示例进程发起的 `NativeWindowFlushBuffer`。
+
+| 构建 | 玻璃和模糊 | 每秒提交次数 | 提交间隔中位数 | 提交间隔 P95 |
+| --- | --- | ---: | ---: | ---: |
+| 改动前 Debug | 开 | 21.49 | 44.69 ms | 62.92 ms |
+| 改动前 Debug | 关 | 25.32 | 37.81 ms | 51.56 ms |
+| 改动后 Release | 开 | 20.48 | 46.24 ms | 73.18 ms |
+| 改动后 Release | 关 | 21.83 | 44.59 ms | 59.27 ms |
+
+关闭效果后，首页预览和弹层列表都不再创建或录制背景图层。Release 同时优化原生库和宿主。
+两轮的构建模式、代码和宿主负载均有差异，不能据此量化改动带来的提速。
+同一构建下关闭特效仍有较长的提交间隔。采样没有测得屏幕实际显示帧率、GPU 时间或功耗，
+也没有分离玻璃和模糊各自的开销。真机需单独测试。
 
 ### 尚待验证
 

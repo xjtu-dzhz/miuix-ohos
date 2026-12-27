@@ -50,6 +50,14 @@ The packaging tool validates the manifest, ArkTS bytecode, ABI of three shared
 libraries, license resources and ZIP CRC. It stages the host under
 `example/build/host`. Edit the template under `example/host`, not the generated copy.
 
+For profiling, run `python3 tools/hap.py x86_64 --release` or substitute `arm64-v8a`.
+This builds an unsigned optimized gallery with separate staging and output paths.
+Only debug builds support `--tests`. To compare **Glass and blur** on and off,
+record one back drag per text HiTrace file using the `graphic` category. Pass the gallery
+PID and trace to `python3 tools/frame_stats.py --pid <pid> drag.trace`. This measures
+app buffer submissions during the drag. Displayed FPS and device power require separate
+measurements. See the [capture procedure](README.zh-CN.md#比较玻璃与模糊的开销).
+
 ## Consume the libraries
 
 Use a CPF KMP build with OHOS targets and the same repositories as
@@ -93,7 +101,7 @@ or signing task runs in the workflow.
 
 ## Synchronize upstream
 
-Fetch `upstream`, create a review branch from `feat/harmonyos`, and inspect
+Fetch `upstream`, create a review branch from the downstream `main`, and inspect
 `git diff HEAD...upstream/main -- 'miuix-*' example/shared gradle` from the root.
 Apply the reviewed upstream changes on that branch. Never refresh hashes blindly.
 The catalog version checks and [patches.json](patches.json) protect the files
@@ -101,10 +109,24 @@ changed by [adapt.py](tools/adapt.py). Review each changed path, update its rule
 and recompute SHA-256 from UTF-8 source with LF endings. Run the checks above
 and the upstream regression commands in [PORTING.md](PORTING.md) before merging.
 
-The [Linux workflow](../.github/workflows/harmonyos.yml) prepares a checksum-pinned
-compiler and SDK, compiles both ABIs, runs Python and JVM tests, publishes locally,
-checks the consumer and uploads the ARM64 gallery and x64 test HAP. Device execution
-is separate. A separate Android job builds the unsigned upstream example.
+## GitHub Actions
+
+[PR Gate](../.github/workflows/pr-gate.yml) routes pushes and pull requests by path.
+It always reports `gate`, including on documentation-only PRs. Shared source, workflow
+and unknown changes run all checks. Use the `ci/full` label or start PR Gate manually
+to force a full run. Manual runs can disable the remote caches with `no_cache`.
+
+[Matrix CI](../.github/workflows/matrix-ci.yml) covers Spotless, Android test assembly
+and the unsigned example, Linux desktop tests, Windows compilation, JS and Wasm browser
+tests, macOS native tests and iOS simulator test linking. The
+[HarmonyOS workflow](../.github/workflows/harmonyos.yml) builds both ABIs, runs Python
+and JVM tests and verifies an external consumer against the extracted Maven ZIP.
+Both workflows can also be run separately. Get the unsigned examples, x64 native test
+HAP, local Maven repository, SHA-256 files and reports from the run's **Artifacts** for
+seven days. Run the native suite separately on a device. Downstream CI never signs or
+publishes releases. Review the [archived upstream workflows](../.github/upstream-workflows)
+when syncing upstream. Keep release credentials and deployment steps out of pull requests.
+
 When using a licensed original SDK ZIP, configure `HARMONY_TOOLS_URL` with the
 matching digest in [linux.sh](tools/linux.sh). Without that variable, the workflow
 uses the pinned public split archive. Review distribution terms for your environment.
