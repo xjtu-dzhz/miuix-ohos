@@ -44,7 +44,7 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtensio
             freeCompilerArgs += "-Xbinary=cExportEntryPointsPath=${file("exports.txt").absolutePath}"
             if (instrumented && buildType.name == "DEBUG") {
                 freeCompilerArgs += "-generate-no-exit-test-runner"
-                for (module in listOf("miuix-glass", "miuix-icons-symbol", "miuix-nav", "miuix-ui")) {
+                for (module in listOf("miuix-glass", "miuix-icons-symbol", "miuix-material", "miuix-nav", "miuix-ui")) {
                     val tests = rootProject.file("$module/build/classes/kotlin/$platform/test/klib/${module}_test")
                     freeCompilerArgs += "-Xinclude=${tests.absolutePath}"
                     linkTaskProvider.configure {

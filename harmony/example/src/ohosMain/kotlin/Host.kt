@@ -24,6 +24,7 @@ import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 import top.yukonga.miuix.kmp.material.sensor.GravitySample
+import top.yukonga.miuix.kmp.material.sensor.HarmonyGravitySource
 import top.yukonga.miuix.kmp.material.sensor.LocalDeviceGravity
 import top.yukonga.miuix.kmp.nav.gesture.HarmonyBackDispatcher
 import top.yukonga.miuix.kmp.theme.LocalHarmonyBrand
@@ -34,7 +35,10 @@ import top.yukonga.miuix.kmp.window.HarmonyWindowState
 private class Host(send: CPointer<CFunction<(Int, Int, Int) -> Unit>>) {
     val back = HarmonyBackDispatcher()
     val window = HarmonyWindowState { action, x, y -> send(action.code, x, y) }
-    val gravity = mutableStateOf<GravitySample?>(null)
+    // Command zero is reserved for sensor demand. WindowAction codes start at one.
+    val gravity = HarmonyGravitySource { needed ->
+        if (active === this) send(0, if (needed) 1 else 0, 0)
+    }
     val brand = mutableStateOf<Color?>(null)
 }
 
@@ -76,7 +80,7 @@ fun windowUpdate(values: CPointer<IntVar>?) {
 
 @CName("MiuixGravity")
 fun gravity(x: Float, y: Float, z: Float) {
-    active?.gravity?.value = if (x == 0f && y == 0f && z == 0f) null else GravitySample(x, y, z)
+    active?.gravity?.update(if (x == 0f && y == 0f && z == 0f) null else GravitySample(x, y, z))
 }
 
 @CName("MiuixBack")

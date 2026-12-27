@@ -17,6 +17,9 @@ export class MiuixWindow {
   private immersive: boolean = false
   private unavailable: number = 0
   private pending: boolean = false
+  private lastSnapshot: number[] = []
+  private revision: number = 0
+  private scheduled: boolean = false
   private mode: window.WindowStatusType = window.WindowStatusType.UNDEFINED
 
   constructor(win: window.Window, context: common.UIAbilityContext, publish: (snapshot: number[]) => void) {
@@ -25,10 +28,20 @@ export class MiuixWindow {
     this.publish = publish
   }
 
-  private changed = (): void => { this.update() }
+  // Window size, insets and mode may all change in the same callback turn.
+  private changed = (): void => {
+    if (!this.active || this.scheduled) return
+    this.scheduled = true
+    const revision = this.revision
+    Promise.resolve().then(() => {
+      if (revision !== this.revision) return
+      this.scheduled = false
+      this.update()
+    })
+  }
   private modeChanged = (): void => {
     this.unavailable = 0
-    this.update()
+    this.changed()
   }
 
   attach(): void {
@@ -41,6 +54,9 @@ export class MiuixWindow {
   detach(): void {
     if (!this.active) return
     this.active = false
+    this.revision++
+    this.scheduled = false
+    this.lastSnapshot = []
     this.listen(false)
     if (this.custom) this.caption(false)
   }
@@ -63,6 +79,14 @@ export class MiuixWindow {
       if (add) w.on('avoidAreaChange', this.changed)
       else w.off('avoidAreaChange', this.changed)
     } catch (e) { console.warn('Insets unavailable', e) }
+    try {
+      if (add) w.on('displayIdChange', this.changed)
+      else w.off('displayIdChange', this.changed)
+    } catch (e) { console.warn('Display switch events unavailable', e) }
+    try {
+      if (add) display.on('change', this.changed)
+      else display.off('change', this.changed)
+    } catch (e) { console.warn('Display metrics unavailable', e) }
     if (deviceInfo.sdkApiVersion >= 22) {
       try {
         if (add) w.on('freeWindowModeChange', this.modeChanged)
@@ -84,8 +108,9 @@ export class MiuixWindow {
   private update(): void {
     if (!this.active) return
     const w = this.win
-    let rect: window.Rect
-    try { rect = w.getWindowProperties().windowRect } catch (_) { return }
+    let properties: window.WindowProperties
+    try { properties = w.getWindowProperties() } catch (_) { return }
+    const rect = properties.windowRect
     try { this.mode = w.getWindowStatus() } catch (_) { this.mode = window.WindowStatusType.UNDEFINED }
     const floating = this.mode === window.WindowStatusType.FLOATING
     const maximized = this.mode === window.WindowStatusType.MAXIMIZE
@@ -100,12 +125,17 @@ export class MiuixWindow {
     try { focused = w.isFocused() } catch (_) { /* Leave inactive. */ }
     let radius = 0
     try {
-      const screen = display.getDefaultDisplaySync()
+      const screen = properties.displayId === undefined
+        ? display.getDefaultDisplaySync() : display.getDisplayByIdSync(properties.displayId)
       if (floating) radius = w.getWindowCornerRadius() * screen.densityPixels
-      else if (this.mode === window.WindowStatusType.FULL_SCREEN && deviceInfo.sdkApiVersion >= 23) {
-        screen.getRoundedCorner().forEach(corner => { radius = Math.max(radius, corner.radius) })
+      else if (this.mode === window.WindowStatusType.FULL_SCREEN && deviceInfo.sdkApiVersion >= 23 &&
+        rect.left === 0 && rect.top === 0 && rect.width === screen.width && rect.height === screen.height) {
+        screen.getRoundedCorner().forEach(corner => {
+          if (Number.isFinite(corner.radius)) radius = Math.max(radius, corner.radius)
+        })
       }
     } catch (_) { /* Older displays and square windows use zero. */ }
+    if (!Number.isFinite(radius) || radius < 0 || radius > Math.min(rect.width, rect.height) / 2) radius = 0
     let left = 0
     let right = 0
     let top = 0
@@ -121,8 +151,11 @@ export class MiuixWindow {
         bottom = Math.max(bottom, area.bottomRect.height)
       } catch (_) { /* Keep the other available insets. */ }
     }
-    this.publish([this.mode, rect.width, rect.height, Number(focused), Number(this.free),
-      Number(this.custom), Number(this.immersive), left, top, right, bottom, Math.round(radius), this.unavailable])
+    const snapshot: number[] = [this.mode, rect.width, rect.height, Number(focused), Number(this.free),
+      Number(this.custom), Number(this.immersive), left, top, right, bottom, Math.round(radius), this.unavailable]
+    if (snapshot.every((value: number, index: number) => value === this.lastSnapshot[index])) return
+    this.lastSnapshot = snapshot
+    this.publish(snapshot.slice())
   }
 
   async request(code: number, first: number, second: number): Promise<void> {

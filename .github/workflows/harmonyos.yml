@@ -35,6 +35,12 @@ jobs:
           no_cache: ${{ inputs.no_cache || false }}
       - name: Test source adapters and device log checks
         run: python3 -m unittest discover -s harmony/tests -v
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test ArkTS window and sensor callbacks
+        run: node --test harmony/tests/host.test.mjs
       - name: Restore compiler and dependency caches
         id: native
         if: inputs.no_cache != true

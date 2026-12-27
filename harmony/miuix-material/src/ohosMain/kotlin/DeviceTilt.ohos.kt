@@ -4,6 +4,7 @@
 package top.yukonga.miuix.kmp.material.sensor
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -17,6 +18,33 @@ import kotlin.math.hypot
 val LocalDeviceGravity = compositionLocalOf<State<GravitySample?>?> { null }
 
 data class GravitySample(val x: Float, val y: Float, val z: Float)
+
+/**
+ * Optional [LocalDeviceGravity] provider. One instance per host, used on the UI thread.
+ * Start sampling only while requested and visible. Send null when sampling stops.
+ */
+class HarmonyGravitySource(private val onDemandChanged: (Boolean) -> Unit) : State<GravitySample?> {
+    private val sample = mutableStateOf<GravitySample?>(null)
+    private var readers = 0
+
+    override val value: GravitySample? get() = sample.value
+
+    fun update(value: GravitySample?) {
+        if (readers > 0) sample.value = value
+    }
+
+    internal fun acquire() {
+        if (++readers == 1) onDemandChanged(true)
+    }
+
+    internal fun release() {
+        check(readers > 0)
+        if (--readers == 0) {
+            sample.value = null
+            onDemandChanged(false)
+        }
+    }
+}
 
 internal fun GravitySample.tilt(previous: DeviceTilt, alpha: Float): DeviceTilt {
     val length = hypot(hypot(x, y), z)
@@ -36,9 +64,16 @@ internal fun GravitySample.tilt(previous: DeviceTilt, alpha: Float): DeviceTilt 
 actual fun rememberDeviceTilt(smoothing: Float): State<DeviceTilt> {
     val source = LocalDeviceGravity.current
     val result = remember(source) { mutableStateOf(DeviceTilt.Zero) }
+    if (source == null) return result
+    if (source is HarmonyGravitySource) {
+        DisposableEffect(source) {
+            source.acquire()
+            onDispose { source.release() }
+        }
+    }
     LaunchedEffect(source, smoothing) {
         val alpha = if (smoothing.isFinite()) smoothing.coerceIn(0.001f, 1f) else 0.15f
-        snapshotFlow { source?.value }.collect {
+        snapshotFlow { source.value }.collect {
             result.value = it?.tilt(result.value, alpha) ?: DeviceTilt.Zero
         }
     }

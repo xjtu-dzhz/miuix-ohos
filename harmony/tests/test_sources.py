@@ -53,10 +53,12 @@ class SourceTests(unittest.TestCase):
     def test_device_log_requires_successful_run_and_back_test(self):
         ok = ("HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice\n"
               "WindowMetricsTest.handlesUnmeasuredAndResizedSurfaces\n"
-              "[  PASSED  ] 183 tests.\nMiuixNativeTests status=0 tests=183 ignored=0 suites=25")
+              "HarmonyGravitySourceTest.sharesOneSubscriptionAndClearsStaleSamples\n"
+              "[  PASSED  ] 184 tests.\nMiuixNativeTests status=0 tests=184 ignored=0 suites=26")
         self.assertIn("status=0", device_tests.check(ok))
         for partial in ("", ok.replace("status=0", "status=1"), ok.replace("ignored=0", "ignored=1"),
-                        ok.replace("183", "182"), ok.replace("HarmonyBackDispatcherTest", "Other"),
+                        ok.replace("184", "183"), ok.replace("26", "25"),
+                        ok.replace("HarmonyGravitySourceTest", "Other"), ok.replace("HarmonyBackDispatcherTest", "Other"),
                         ok.replace("WindowMetricsTest", "Other")):
             with self.assertRaises(ValueError):
                 device_tests.check(partial)
