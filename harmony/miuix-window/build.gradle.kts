@@ -5,6 +5,6 @@ dependencies {
     add("commonMainApi", project(":miuix-ui"))
 }
 
-tasks.withType<Jar>().matching { it.name.contains("sources", ignoreCase = true) }.configureEach {
+tasks.withType<org.gradle.jvm.tasks.Jar>().matching { it.name.contains("sources", ignoreCase = true) }.configureEach {
     from("src/ohosMain/ets") { into("ohosMain/ets") }
 }

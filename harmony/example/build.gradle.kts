@@ -36,7 +36,7 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtensio
     targets.withType<KotlinNativeTarget>().configureEach {
         binaries.sharedLib {
             baseName = "kn"
-            linkerOpts("-lrawfile.z", "-lGLESv2")
+            linkerOpts("-lrawfile.z", "-lGLESv2", "-lohresmgr")
             export(composeExport)
             freeCompilerArgs += "-Xbinary=cExportEntryPointsPath=${file("exports.txt").absolutePath}"
         }

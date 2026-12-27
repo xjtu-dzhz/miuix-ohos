@@ -1,7 +1,11 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 
-@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class, kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(
+    kotlin.experimental.ExperimentalNativeApi::class,
+    kotlinx.cinterop.ExperimentalForeignApi::class,
+    kotlinx.coroutines.InternalCoroutinesApi::class,
+)
 
 package sample
 
@@ -15,6 +19,7 @@ import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.get
 import kotlinx.cinterop.invoke
+import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 import top.yukonga.miuix.kmp.material.sensor.GravitySample
@@ -34,6 +39,8 @@ private var active: Host? = null
 
 @CName("MiuixCreate")
 fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>): napi_value {
+    // The very first onPageShow launches on the OHOS main dispatcher.
+    initMainHandler(env)
     val host = Host(send)
     active = host
     return ComposeArkUIViewController(env) {

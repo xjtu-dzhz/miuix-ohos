@@ -14,4 +14,4 @@ add_library(entry SHARED entry.cpp)
 target_compile_features(entry PRIVATE cxx_std_17)
 target_include_directories(entry PRIVATE "${ENTRY}/src/main/cpp/include/${TARGET_ABI}")
 target_link_libraries(entry PRIVATE "${ENTRY}/libs/${TARGET_ABI}/libkn.so"
-    compose::skikobridge libace_napi.z.so libc++_shared.so)
+    compose::skikobridge libace_napi.z.so libc++_shared.so "-Wl,--no-as-needed" libohresmgr.so)
