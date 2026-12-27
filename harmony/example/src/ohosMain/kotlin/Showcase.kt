@@ -24,6 +24,7 @@ import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
@@ -103,13 +104,13 @@ internal fun Showcase(window: MiuixWindowController) {
                         }
                     }
                     entry<Page.Overlays>(swipeDismiss = swipe) {
-                        val layer = rememberLayerBackdrop()
-                        LazyColumn(Modifier.fillMaxSize().layerBackdrop(layer).background(MiuixTheme.colorScheme.surface)) {
+                        val layer = if (effects) rememberLayerBackdrop() else null
+                        LazyColumn(Modifier.fillMaxSize().captureIfNeeded(layer).background(MiuixTheme.colorScheme.surface)) {
                             item { Action("Back") { nav.pop() } }
                             searchBarSection()
-                            dialogSection(if (effects) layer else null)
+                            dialogSection(layer)
                             dropdownPopupSection()
-                            bottomSheetSection(if (effects) layer else null)
+                            bottomSheetSection(layer)
                         }
                     }
                 }
@@ -123,17 +124,24 @@ private fun Action(label: String, click: () -> Unit) {
     TextButton(text = label, onClick = click, modifier = Modifier.fillMaxWidth())
 }
 
+// Omitting both the recorder and the readers releases the graphics layer when effects are off.
+private fun Modifier.captureIfNeeded(layer: LayerBackdrop?): Modifier =
+    if (layer == null) this else layerBackdrop(layer)
+
 @Composable
 private fun Materials(enabled: Boolean) {
-    val layer = rememberLayerBackdrop()
+    val layer = if (enabled) rememberLayerBackdrop() else null
     val colors = MiuixTheme.colorScheme
+    val primary = colors.primary
+    val surface = colors.surface
+    val gradient = remember(primary, surface) { Brush.linearGradient(listOf(primary, surface, primary)) }
     Box(Modifier.fillMaxWidth().height(144.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().layerBackdrop(layer).background(
-            Brush.linearGradient(listOf(colors.primary, colors.surface, colors.primary)),
-        ))
+        Box(Modifier.matchParentSize().captureIfNeeded(layer).background(gradient))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.glass(layer, GlassCapsule, enabled = enabled).padding(24.dp)) { Text("Glass") }
-            Box(Modifier.textureBlur(layer, CircleShape, enabled = enabled).padding(24.dp)) { Text("Blur") }
+            val glass = if (layer == null) Modifier else Modifier.glass(layer, GlassCapsule)
+            val blur = if (layer == null) Modifier else Modifier.textureBlur(layer, CircleShape)
+            Box(glass.padding(24.dp)) { Text("Glass") }
+            Box(blur.padding(24.dp)) { Text("Blur") }
         }
     }
 }
