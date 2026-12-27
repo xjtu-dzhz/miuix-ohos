@@ -18,7 +18,7 @@ val patchedPaths = sources.readLines().mapNotNull { line ->
     Regex(""""([^"]+\.kt)"""").find(line)?.groupValues?.get(1)
 }.map { repo.resolve(it) }.toSet()
 
-val checkSources by tasks.registering(Exec::class) {
+val checkSources = tasks.register<Exec>("checkSources") {
     inputs.files(sources, file("tools/adapt.py"), repo.resolve("gradle/libs.versions.toml"))
     inputs.files(patchedPaths)
     outputs.dir(overlay)
@@ -41,9 +41,13 @@ subprojects {
         sourceSets {
             val common = getByName("commonMain")
             val skiko = create("skikoMain") { dependsOn(common) }
+            if (module == "miuix-material") skiko.kotlin.exclude("**/DeviceTilt.skiko.kt")
+            if (module == "miuix-nav") skiko.kotlin.exclude("**/NavSystemCornerRadius.skiko.kt")
             val ohos = maybeCreate("ohosMain")
             getByName("ohosArm64Main").dependsOn(ohos)
             getByName("ohosX64Main").dependsOn(ohos)
+            getByName("ohosArm64Test").dependsOn(getByName("commonTest"))
+            getByName("ohosX64Test").dependsOn(getByName("commonTest"))
             ohos.dependsOn(skiko)
             for (source in listOf(common, skiko)) {
                 val path = "$module/src/${source.name}/kotlin"
