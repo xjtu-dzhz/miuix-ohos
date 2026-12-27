@@ -125,12 +125,11 @@ git diff HEAD...upstream/main -- 'miuix-*' example/shared gradle
 ## GitHub Actions
 
 [PR Gate](../.github/workflows/pr-gate.yml) 在分支推送和 PR 上按路径选择任务。
-只改说明文档时仍返回 `gate`。共享源码、构建脚本、工作流或未知目录的改动触发全部常规检查。
-给 PR 添加 `ci/full` 标签或手动运行 PR Gate 也会触发全部常规检查。手动运行时可用 `no_cache` 禁用远程缓存。
+只改说明文档时仍返回 `gate`。共享源码、构建脚本、工作流或未知目录的改动触发全量验证。
+给 PR 添加 `ci/full` 标签或手动运行 PR Gate 也会全量验证。手动运行时可用 `no_cache` 禁用远程缓存。
 
 [Matrix CI](../.github/workflows/matrix-ci.yml) 检查格式、Android 测试包与未签名示例、
-Linux 桌面测试、Windows 编译、JS 和 Wasm 浏览器测试。macOS 原生测试和 iOS 模拟器测试链接
-仅在手动运行 Matrix CI 并选择 `suite=apple` 时执行，不参与常规门禁。
+Linux 桌面测试、Windows 编译、JS 和 Wasm 浏览器测试、macOS 原生测试及 iOS 模拟器测试链接。
 [HarmonyOS](../.github/workflows/harmonyos.yml) 在 Linux 构建双架构，运行 Python 和 JVM 测试，
 校验 Maven ZIP，并从解压后的仓库编译独立消费者。两个工作流也可各自手动运行。
 

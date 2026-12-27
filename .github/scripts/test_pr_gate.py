@@ -15,8 +15,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(select(["README.md", "docs/pages/a.md", "harmony/PORTING.md"]), set())
         self.assertEqual(select(["harmony/tools/unsigned.gradle"]), {"android"})
         self.assertEqual(select(["example/web/a.kt", "harmony/tools/hap.py"]), {"style", "web", "ohos"})
-        self.assertEqual(select(["example/android/res/x", "example/desktop/b"]), {"style", "android", "desktop"})
-        self.assertEqual(select(["example/ios/a", "example/macos/b"]), {"style"})
+        self.assertEqual(select(["example/android/res/x", "example/macos/a", "example/desktop/b"]),
+                         {"style", "android", "apple", "desktop"})
 
     @patch("pr_gate.subprocess.check_output")
     def test_trigger_and_diff(self, git):

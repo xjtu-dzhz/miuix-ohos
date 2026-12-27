@@ -114,12 +114,11 @@ and the upstream regression commands in [PORTING.md](PORTING.md) before merging.
 [PR Gate](../.github/workflows/pr-gate.yml) routes pushes and pull requests by path.
 It always reports `gate`, including on documentation-only PRs. Shared source, workflow
 and unknown changes run all checks. Use the `ci/full` label or start PR Gate manually
-to force all standard checks. Manual runs can disable the remote caches with `no_cache`.
+to force a full run. Manual runs can disable the remote caches with `no_cache`.
 
 [Matrix CI](../.github/workflows/matrix-ci.yml) covers Spotless, Android test assembly
 and the unsigned example, Linux desktop tests, Windows compilation, JS and Wasm browser
-tests. Run Matrix CI manually with `suite=apple` for macOS native tests and iOS simulator
-test linking. These two checks run outside the PR gate. The
+tests, macOS native tests and iOS simulator test linking. The
 [HarmonyOS workflow](../.github/workflows/harmonyos.yml) builds both ABIs, runs Python
 and JVM tests and verifies an external consumer against the extracted Maven ZIP.
 Both workflows can also be run separately. Get the unsigned examples, x64 native test

@@ -29,6 +29,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       desktop: ${{ steps.filter.outputs.desktop }}
       web: ${{ steps.filter.outputs.web }}
+      apple: ${{ steps.filter.outputs.apple }}
       ohos: ${{ steps.filter.outputs.ohos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -73,6 +74,14 @@ jobs:
       targets: '["js","wasm"]'
       no_cache: ${{ inputs.no_cache || false }}
 
+  apple:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["macos","ios"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
   ohos:
     needs: changes
     if: needs.changes.outputs.ohos == 'true'
@@ -82,7 +91,7 @@ jobs:
 
   gate:
     name: gate
-    needs: [changes, style, android, desktop, web, ohos]
+    needs: [changes, style, android, desktop, web, apple, ohos]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
