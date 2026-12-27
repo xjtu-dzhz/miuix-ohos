@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import component.*
 import kotlinx.serialization.Serializable
@@ -30,6 +32,7 @@ import top.yukonga.miuix.kmp.material.GlassCapsule
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavController
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -58,13 +61,18 @@ internal fun Showcase(window: MiuixWindowController) {
     }
     val nav = rememberNavController<Page>(Page.Home)
     MiuixTheme(controller = theme) {
+        val swipe = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
+            NavSwipeDirection.RightToLeft
+        } else {
+            NavSwipeDirection.LeftToRight
+        }
         Scaffold { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 if (window.info.customCaption) Caption(window)
                 NavDisplay(navController = nav, modifier = Modifier.fillMaxSize()) {
                     entry<Page.Home> {
                         LazyColumn(
-                            Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                            Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(horizontal = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(vertical = 18.dp),
                         ) {
@@ -81,8 +89,8 @@ internal fun Showcase(window: MiuixWindowController) {
                             item { WindowActions(window) }
                         }
                     }
-                    entry<Page.Controls> {
-                        LazyColumn(Modifier.fillMaxSize()) {
+                    entry<Page.Controls>(swipeDismiss = swipe) {
+                        LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                             item { Action("Back") { nav.pop() } }
                             buttonSection()
                             switchSection()
@@ -94,9 +102,9 @@ internal fun Showcase(window: MiuixWindowController) {
                             checkboxPreferenceSection()
                         }
                     }
-                    entry<Page.Overlays> {
+                    entry<Page.Overlays>(swipeDismiss = swipe) {
                         val layer = rememberLayerBackdrop()
-                        LazyColumn(Modifier.fillMaxSize().layerBackdrop(layer)) {
+                        LazyColumn(Modifier.fillMaxSize().layerBackdrop(layer).background(MiuixTheme.colorScheme.surface)) {
                             item { Action("Back") { nav.pop() } }
                             searchBarSection()
                             dialogSection(if (effects) layer else null)

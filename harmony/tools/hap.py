@@ -50,9 +50,11 @@ def build(abi, tests=False):
     subprocess.run([*args, "-Ppython=" + os.sys.executable], cwd=ROOT, check=True)
     stage = EXAMPLE / "build" / "host" / (target + ("Tests" if tests else ""))
     if stage.exists():
-        if stage.resolve().parent != (EXAMPLE / "build" / "host").resolve():
+        if stage.is_symlink() or stage.resolve() != stage:
             raise ValueError(stage)
-        shutil.rmtree(stage)
+        # ArkTS cache paths can exceed MAX_PATH on a second Windows build.
+        cleanup = "\\\\?\\" + str(stage.resolve()) if os.name == "nt" else stage
+        shutil.rmtree(cleanup)
     shutil.copytree(EXAMPLE / "host", stage, ignore=shutil.ignore_patterns("build", "oh_modules", ".hvigor", ".cxx"))
     entry = stage / "entry"
     notices = entry / "src/main/resources/rawfile/licenses"
