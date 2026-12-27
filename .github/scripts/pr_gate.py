@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-JOBS = ("style", "android", "desktop", "web", "apple", "ohos")
+JOBS = ("style", "android", "desktop", "web", "ohos")
 
 
 def select(paths):
@@ -30,7 +30,8 @@ def select(paths):
         elif path.startswith("example/web/"):
             jobs.update(("style", "web"))
         elif path.startswith(("example/ios/", "example/macos/")):
-            jobs.update(("style", "apple"))
+            # Apple runners are only requested explicitly in Matrix CI.
+            jobs.add("style")
         else:
             # Shared sources, Gradle, workflows, new modules and license files.
             return set(JOBS)
