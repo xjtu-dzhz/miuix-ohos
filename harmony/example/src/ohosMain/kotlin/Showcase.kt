@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,18 +105,46 @@ internal fun Showcase(window: MiuixWindowController) {
                         }
                     }
                     entry<Page.Overlays>(swipeDismiss = swipe) {
-                        val layer = if (effects) rememberLayerBackdrop() else null
-                        LazyColumn(Modifier.fillMaxSize().captureIfNeeded(layer).background(MiuixTheme.colorScheme.surface)) {
-                            item { Action("Back") { nav.pop() } }
-                            searchBarSection()
-                            dialogSection(layer)
-                            dropdownPopupSection()
-                            bottomSheetSection(layer)
-                        }
+                        OverlayExamples(effects) { nav.pop() }
                     }
                 }
             }
         }
+    }
+}
+
+private val PreviewSaver = Saver<GlassPreview, String>(
+    save = { if (it.visible) it.demo?.name else null },
+    restore = { GlassPreview(GlassDemo.valueOf(it)) },
+)
+
+@Composable
+private fun OverlayExamples(effects: Boolean, back: () -> Unit) {
+    var preview by rememberSaveable(effects, stateSaver = PreviewSaver) { mutableStateOf(GlassPreview()) }
+    val owner = preview
+    // Keep the capture outside the lazy items. A scrolling list needs no recorder
+    // until a glass surface actually samples it, including the last exit frame.
+    val layer = if (effects && owner.needsBackdrop) rememberLayerBackdrop() else null
+    LazyColumn(Modifier.fillMaxSize().captureIfNeeded(layer).background(MiuixTheme.colorScheme.surface)) {
+        item { Action("Back", back) }
+        searchBarSection()
+        dialogSection(null)
+        if (effects) item { Action("GlassDialog") { preview = GlassPreview(GlassDemo.Dialog) } }
+        dropdownPopupSection()
+        bottomSheetSection(null)
+        if (effects) {
+            item { Action("GlassBottomSheet") { preview = GlassPreview(GlassDemo.Sheet) } }
+            item { Action("Half GlassBottomSheet") { preview = GlassPreview(GlassDemo.HalfSheet) } }
+        }
+    }
+    if (layer == null) return
+    val dismiss = { preview = preview.dismiss(owner) }
+    val finish = { preview = preview.finish(owner) }
+    when (owner.demo) {
+        GlassDemo.Dialog -> GlassDialogDemo(dismiss, owner.visible, layer, onDismissFinished = finish)
+        GlassDemo.Sheet -> GlassBottomSheetDemo(dismiss, owner.visible, layer, onDismissFinished = finish)
+        GlassDemo.HalfSheet -> GlassHalfBottomSheetDemo(dismiss, owner.visible, layer, onDismissFinished = finish)
+        null -> Unit
     }
 }
 
