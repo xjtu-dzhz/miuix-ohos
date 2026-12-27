@@ -1,0 +1,105 @@
+name: PR Gate
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      no_cache:
+        description: Disable remote caches and run all checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      style: ${{ steps.filter.outputs.style }}
+      android: ${{ steps.filter.outputs.android }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      web: ${{ steps.filter.outputs.web }}
+      apple: ${{ steps.filter.outputs.apple }}
+      ohos: ${{ steps.filter.outputs.ohos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test path selection and gate behavior
+        run: python3 -B -m unittest discover -s .github/scripts -v
+      - name: Select checks
+        id: filter
+        run: python3 .github/scripts/pr_gate.py changes
+
+  style:
+    needs: changes
+    if: needs.changes.outputs.style == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["style"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["android"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["linux","windows"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["js","wasm"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
+  apple:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    uses: ./.github/workflows/matrix-ci.yml
+    with:
+      targets: '["macos","ios"]'
+      no_cache: ${{ inputs.no_cache || false }}
+
+  ohos:
+    needs: changes
+    if: needs.changes.outputs.ohos == 'true'
+    uses: ./.github/workflows/harmonyos.yml
+    with:
+      no_cache: ${{ inputs.no_cache || false }}
+
+  gate:
+    name: gate
+    needs: [changes, style, android, desktop, web, apple, ohos]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify all requested checks completed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/pr_gate.py gate

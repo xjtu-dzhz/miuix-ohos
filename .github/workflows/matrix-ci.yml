@@ -1,0 +1,106 @@
+name: Matrix CI
+
+on:
+  workflow_call:
+    inputs:
+      targets:
+        type: string
+        required: true
+      no_cache:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      no_cache:
+        description: Disable remote caches
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.targets || '["style","android","linux","windows","js","wasm","macos","ios"]') }}
+    runs-on: ${{ (matrix.target == 'macos' || matrix.target == 'ios') && 'macos-26' || matrix.target == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          no_cache: ${{ inputs.no_cache || false }}
+      - name: Set up a virtual desktop
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends openbox x11-utils xvfb
+
+      - name: Run Gradle checks
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          case "$TARGET" in
+            style) ./gradlew spotlessCheck --max-workers=2 ;;
+            android)
+              ./gradlew -I harmony/tools/unsigned.gradle --max-workers=2 \
+                assembleAndroidTest :example:android:assembleDebug
+              ;;
+            linux)
+              xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" bash -eo pipefail -c '
+                openbox --sm-disable &
+                wm=$!
+                trap "kill $wm 2>/dev/null || true" EXIT
+                for i in {1..50}; do
+                  if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id #"; then
+                    break
+                  fi
+                  sleep 0.1
+                done
+                ./gradlew desktopTest --max-workers=2
+              '
+              ;;
+            windows) ./gradlew compileKotlinDesktop --max-workers=2 ;;
+            js) ./gradlew jsBrowserTest --max-workers=2 ;;
+            wasm) ./gradlew wasmJsBrowserTest --max-workers=2 ;;
+            macos) ./gradlew macosArm64Test --max-workers=1 ;;
+            ios) ./gradlew linkDebugTestIosSimulatorArm64 --max-workers=1 ;;
+            *) echo "::error::Unknown target $TARGET"; exit 1 ;;
+          esac
+
+      - name: Check unsigned Android example
+        if: matrix.target == 'android'
+        working-directory: example/android/build/outputs/apk/debug
+        run: |
+          shopt -s nullglob
+          apks=(*-unsigned.apk)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            unzip -tq "$apk"
+            sha256sum "$apk" > "$apk.sha256"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.target == 'android'
+        with:
+          name: miuix-android-unsigned
+          path: example/android/build/outputs/apk/debug/*-unsigned.apk*
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reports-${{ matrix.target }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            **/build/reports/**
+            **/build/test-results/**

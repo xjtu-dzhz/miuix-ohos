@@ -40,20 +40,20 @@ subprojects {
                 pom {
                     name.set(module)
                     description.set("Miuix for OpenHarmony and HarmonyOS NEXT ($module)")
-                    url.set("https://github.com/JimmyWang0417/miuix")
+                    url.set("https://github.com/xjtu-dzhz/miuix-ohos")
                     licenses {
                         license {
                             name.set("Apache License, Version 2.0")
                             url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
                         }
                     }
-                    scm { url.set("https://github.com/JimmyWang0417/miuix") }
+                    scm { url.set("https://github.com/xjtu-dzhz/miuix-ohos") }
                 }
             }
             if (providers.gradleProperty("enableGitHubPackages").orNull == "true") {
                 repositories.maven {
                     name = "GitHubPackages"
-                    url = uri("https://maven.pkg.github.com/JimmyWang0417/miuix")
+                    url = uri("https://maven.pkg.github.com/xjtu-dzhz/miuix-ohos")
                     credentials(PasswordCredentials::class)
                 }
             }

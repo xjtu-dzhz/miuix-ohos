@@ -1,85 +1,120 @@
 name: HarmonyOS
+
+# PR Gate routes pushes and pull requests here. Manual runs need no other platform.
 on:
+  workflow_call:
+    inputs:
+      no_cache:
+        type: boolean
+        default: false
   workflow_dispatch:
-  push:
-    paths: &inputs
-      - 'harmony/**'
-      - 'miuix-*/src/**'
-      - 'example/shared/src/**'
-      - 'gradle/libs.versions.toml'
-      - '.github/workflows/harmonyos.yml'
-  pull_request:
-    paths: *inputs
+    inputs:
+      no_cache:
+        description: Disable remote caches
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: harmony-${{ github.ref }}
+  group: harmony-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   ohos:
+    name: OpenHarmony / HarmonyOS NEXT
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      - uses: ./.github/actions/setup
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+          no_cache: ${{ inputs.no_cache || false }}
+      - name: Test source adapters and device log checks
+        run: python3 -m unittest discover -s harmony/tests -v
+      - name: Restore compiler and dependency caches
+        id: native
+        if: inputs.no_cache != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
+          path: &native-cache |
             ~/.cache/miuix
             ~/.konan/dependencies
             ~/.ohpm/cache
           key: cpf-linux-${{ hashFiles('harmony/tools/linux.sh', 'harmony/gradle.properties', 'harmony/**/oh-package-lock.json5') }}
-      - name: Check adapters and prepare verified tools
+      - name: Verify Kotlin/Native and SDK downloads
         env:
           HARMONY_TOOLS_URL: ${{ vars.HARMONY_TOOLS_URL }}
-        run: |
-          python3 -m unittest discover -s harmony/tests -v
-          bash harmony/tools/linux.sh
-      - name: Compile both ABIs, tests and Maven publications
+        run: bash harmony/tools/linux.sh
+
+      - name: Compile libraries and native tests for ARM64 and x64
         working-directory: harmony
         run: |
           ./gradlew -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" \
-            compileKotlinOhosArm64 compileKotlinOhosX64 compileTestKotlinOhosArm64 compileTestKotlinOhosX64 \
-            publishToMavenLocal
-          python3 tools/check_publications.py
-          ./gradlew -p consumer -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" compileKotlinOhosArm64 compileKotlinOhosX64
-          ./gradlew -p tests jvmTest --no-daemon
-      - name: Link and package unsigned gallery and emulator tests
+            compileKotlinOhosArm64 compileKotlinOhosX64 \
+            compileTestKotlinOhosArm64 compileTestKotlinOhosX64 publishToMavenLocal
+      - name: Run JVM tests
+        working-directory: harmony
+        run: ./gradlew -p tests jvmTest --no-daemon
+      - name: Verify publications and compile against the unpacked ZIP
+        working-directory: harmony
         run: |
-          python3 harmony/tools/hap.py arm64-v8a
-          python3 harmony/tools/hap.py x86_64 --tests
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: miuix-harmony
-          retention-days: 7
-          if-no-files-found: error
-          path: |
-            harmony/build/artifacts/
-            harmony/tests/build/test-results/
+          python3 tools/check_publications.py
+          repo="$RUNNER_TEMP/miuix-consumer"
+          unzip -q build/artifacts/miuix-local-maven.zip -d "$repo"
+          ./gradlew -p consumer -Dmaven.repo.local="$repo" -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" \
+            compileKotlinOhosArm64 compileKotlinOhosX64 --rerun-tasks
 
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build ARM64 gallery
+        run: python3 harmony/tools/hap.py arm64-v8a
+      - name: Build x64 gallery
+        run: python3 harmony/tools/hap.py x86_64
+      - name: Build x64 device test HAP
+        run: python3 harmony/tools/hap.py x86_64 --tests
+      - name: Verify all four artifacts
+        working-directory: harmony/build/artifacts
+        run: |
+          sha256sum -c miuix-{arm64-v8a,x86_64,x86_64-tests}-unsigned.hap.sha256 miuix-local-maven.zip.sha256
+          {
+            echo '### Unsigned HarmonyOS artifacts'
+            echo 'Native tests are packaged for a separate device run.'
+            echo '~~~'
+            cat *.sha256
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          df -h .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+          name: miuix-harmony-unsigned
+          path: harmony/build/artifacts/*.hap*
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - name: Verify upstream Android Example without signing
-        run: ./gradlew -I harmony/tools/unsigned.gradle :example:android:assembleDebug --max-workers=2
+          name: miuix-local-maven
+          path: harmony/build/artifacts/miuix-local-maven.zip*
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload HarmonyOS reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reports-ohos
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            harmony/**/build/reports/**
+            harmony/tests/build/test-results/**
+      - name: Save trusted compiler and dependency caches
+        if: >-
+          inputs.no_cache != true && steps.native.outputs.cache-hit != 'true' &&
+          github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: *native-cache
+          key: ${{ steps.native.outputs.cache-primary-key }}
