@@ -1,0 +1,13 @@
+// Copyright 2026, compose-miuix-ui contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// This init script is used only by the separate, unsigned CI smoke build.
+beforeProject { p ->
+    if (p.path == ':example:android') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.androidComponents.finalizeDsl { dsl ->
+                dsl.buildTypes.getByName('debug').signingConfig = null
+            }
+        }
+    }
+}

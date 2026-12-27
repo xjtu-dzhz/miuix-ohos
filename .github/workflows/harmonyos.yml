@@ -1,0 +1,85 @@
+name: HarmonyOS
+on:
+  workflow_dispatch:
+  push:
+    paths: &inputs
+      - 'harmony/**'
+      - 'miuix-*/src/**'
+      - 'example/shared/src/**'
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/harmonyos.yml'
+  pull_request:
+    paths: *inputs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harmony-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ohos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/miuix
+            ~/.konan/dependencies
+            ~/.ohpm/cache
+          key: cpf-linux-${{ hashFiles('harmony/tools/linux.sh', 'harmony/gradle.properties', 'harmony/**/oh-package-lock.json5') }}
+      - name: Check adapters and prepare verified tools
+        env:
+          HARMONY_TOOLS_URL: ${{ vars.HARMONY_TOOLS_URL }}
+        run: |
+          python3 -m unittest discover -s harmony/tests -v
+          bash harmony/tools/linux.sh
+      - name: Compile both ABIs, tests and Maven publications
+        working-directory: harmony
+        run: |
+          ./gradlew -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" \
+            compileKotlinOhosArm64 compileKotlinOhosX64 compileTestKotlinOhosArm64 compileTestKotlinOhosX64 \
+            publishToMavenLocal
+          python3 tools/check_publications.py
+          tar -czf build/miuix-local-maven.tar.gz -C "$HOME/.m2/repository" io/github/jimmywang0417
+          ./gradlew -p consumer -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" compileKotlinOhosArm64 compileKotlinOhosX64
+          ./gradlew -p tests jvmTest --no-daemon
+      - name: Link and package unsigned gallery
+        run: python3 harmony/tools/hap.py arm64-v8a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: miuix-harmony
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            harmony/build/artifacts/
+            harmony/tests/build/test-results/
+            harmony/build/miuix-local-maven.tar.gz
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Verify upstream Android Example without signing
+        run: ./gradlew -I harmony/tools/unsigned.gradle :example:android:assembleDebug --max-workers=2
