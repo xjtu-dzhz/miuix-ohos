@@ -12,6 +12,7 @@ package sample
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.ComposeArkUIViewController
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.cinterop.CFunction
@@ -25,6 +26,7 @@ import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 import top.yukonga.miuix.kmp.material.sensor.GravitySample
 import top.yukonga.miuix.kmp.material.sensor.LocalDeviceGravity
 import top.yukonga.miuix.kmp.nav.gesture.HarmonyBackDispatcher
+import top.yukonga.miuix.kmp.theme.LocalHarmonyBrand
 import top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx
 import top.yukonga.miuix.kmp.window.HarmonyWindowState
 
@@ -33,6 +35,7 @@ private class Host(send: CPointer<CFunction<(Int, Int, Int) -> Unit>>) {
     val back = HarmonyBackDispatcher()
     val window = HarmonyWindowState { action, x, y -> send(action.code, x, y) }
     val gravity = mutableStateOf<GravitySample?>(null)
+    val brand = mutableStateOf<Color?>(null)
 }
 
 private var active: Host? = null
@@ -53,11 +56,17 @@ fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>): n
         CompositionLocalProvider(
             LocalNavigationEventDispatcherOwner provides host.back,
             LocalDeviceGravity provides host.gravity,
+            LocalHarmonyBrand provides host.brand.value,
             LocalSystemCornerRadiusPx provides host.window.info.cornerRadiusPx,
         ) {
             Showcase(host.window.controller)
         }
     }
+}
+
+@CName("MiuixBrand")
+fun brand(rgb: Int) {
+    active?.brand?.value = if (rgb in 0..0xffffff) Color(rgb or 0xff000000.toInt()) else null
 }
 
 @CName("MiuixWindowUpdate")

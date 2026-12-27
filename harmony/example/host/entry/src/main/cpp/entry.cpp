@@ -45,7 +45,11 @@ napi_value create(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     owner = env;
-    return static_cast<napi_value>(MiuixCreate(env, reinterpret_cast<void*>(&command)));
+    auto controller = static_cast<napi_value>(MiuixCreate(env, reinterpret_cast<void*>(&command)));
+#ifdef MIUIX_TESTS
+    MiuixRunTests();
+#endif
+    return controller;
 }
 
 napi_value update(napi_env env, napi_callback_info info) {
@@ -60,6 +64,15 @@ napi_value update(napi_env env, napi_callback_info info) {
             napi_get_value_int32(env, value, &values[i]) != napi_ok) return nullptr;
     }
     MiuixWindowUpdate(values);
+    return nullptr;
+}
+
+napi_value brand(napi_env env, napi_callback_info info) {
+    size_t count = 1;
+    napi_value arg;
+    int32_t rgb;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
+        count == 1 && napi_get_value_int32(env, arg, &rgb) == napi_ok) MiuixBrand(rgb);
     return nullptr;
 }
 
@@ -92,6 +105,7 @@ napi_value init(napi_env env, napi_value exports) {
     const napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"update", nullptr, update, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"brand", nullptr, brand, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"tilt", nullptr, tilt, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"release", nullptr, release, nullptr, nullptr, nullptr, napi_default, nullptr},

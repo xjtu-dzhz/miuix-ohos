@@ -23,6 +23,8 @@ def execute(tool, args, cwd):
 def verify(hap, abi):
     with ZipFile(hap) as archive:
         names = set(archive.namelist())
+        if not any(p.endswith("/licenses/MaterialKolor.txt") for p in names):
+            raise ValueError("Missing third-party notices")
         if "module.json" not in names or "ets/modules.abc" not in names:
             raise ValueError("Missing ArkTS code or manifest")
         for library in ("libentry.so", "libkn.so", "libskikobridge.so"):
@@ -37,20 +39,33 @@ def verify(hap, abi):
             raise ValueError("Corrupt HAP entry")
 
 
-def build(abi):
+def build(abi, tests=False):
     target, _ = TARGETS[abi]
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
     args = [str(wrapper), f":example:linkDebugShared{target[0].upper() + target[1:]}"]
+    if tests:
+        args.append("-PdeviceTests=true")
     if os.environ.get("CPF_KOTLIN_NATIVE_HOME"):
         args.append("-Pkotlin.native.home=" + os.environ["CPF_KOTLIN_NATIVE_HOME"])
     subprocess.run([*args, "-Ppython=" + os.sys.executable], cwd=ROOT, check=True)
-    stage = EXAMPLE / "build" / "host" / target
+    stage = EXAMPLE / "build" / "host" / (target + ("Tests" if tests else ""))
     if stage.exists():
         if stage.resolve().parent != (EXAMPLE / "build" / "host").resolve():
             raise ValueError(stage)
         shutil.rmtree(stage)
     shutil.copytree(EXAMPLE / "host", stage, ignore=shutil.ignore_patterns("build", "oh_modules", ".hvigor", ".cxx"))
     entry = stage / "entry"
+    notices = entry / "src/main/resources/rawfile/licenses"
+    shutil.copytree(ROOT / "licenses", notices)
+    shutil.copy2(ROOT / "NOTICE.md", notices)
+    shutil.copy2(ROOT.parent / "LICENSE", notices / "Apache-2.0.txt")
+    if tests:
+        manifest = stage / "AppScope/app.json5"
+        app = json.loads(manifest.read_text())
+        app["app"]["bundleName"] += ".tests"
+        manifest.write_text(json.dumps(app, indent=2))
+        with (entry / "src/main/cpp/CMakeLists.txt").open("a") as cmake:
+            cmake.write("\ntarget_compile_definitions(entry PRIVATE MIUIX_TESTS)\n")
     profile = entry / "build-profile.json5"
     config = json.loads(profile.read_text())
     config["buildOption"]["externalNativeOptions"]["abiFilters"] = [abi]
@@ -71,7 +86,8 @@ def build(abi):
                         "-p", "buildMode=debug", "assembleHap", "--no-daemon"], stage)
     hap, = (entry / "build").rglob("*-unsigned.hap")
     verify(hap, abi)
-    output = ROOT / "build/artifacts" / f"miuix-{abi}-unsigned.hap"
+    suffix = "-tests" if tests else ""
+    output = ROOT / "build/artifacts" / f"miuix-{abi}{suffix}-unsigned.hap"
     output.parent.mkdir(exist_ok=True, parents=True)
     shutil.copy2(hap, output)
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
@@ -82,4 +98,6 @@ def build(abi):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("abi", choices=list(TARGETS), default="arm64-v8a", nargs="?")
-    build(parser.parse_args().abi)
+    parser.add_argument("--tests", action="store_true", help="Build a separate HAP running the Kotlin/Native suites")
+    options = parser.parse_args()
+    build(options.abi, options.tests)

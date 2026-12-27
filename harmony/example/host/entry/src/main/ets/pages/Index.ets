@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit'
-import { window } from '@kit.ArkUI'
+import { ColorMetrics, Theme, window } from '@kit.ArkUI'
 import { sensor } from '@kit.SensorServiceKit'
 import { Compose, ArkUIViewController } from '@cpf-kmp-cmp/compose'
 import * as native from 'libentry.so'
@@ -12,6 +12,20 @@ struct Index {
   private host?: MiuixWindow
   private observing: boolean = false
   private alive: boolean = false
+  private accent?: ResourceColor
+
+  onWillApplyTheme(theme: Theme): void {
+    this.accent = theme.colors.brand
+    this.applyAccent()
+  }
+
+  private applyAccent(): void {
+    if (!this.alive || !this.controller) return
+    try {
+      const value = ColorMetrics.resourceColor(this.accent ?? $r('sys.color.brand'))
+      native.brand(value.alpha > 0 ? value.red * 65536 + value.green * 256 + value.blue : -1)
+    } catch (_) { native.brand(-1) }
+  }
   private gravity = (event: sensor.GravityResponse): void => {
     if (this.observing) native.tilt(-event.x, -event.y, -event.z)
   }
@@ -31,6 +45,7 @@ struct Index {
 
   onPageShow(): void {
     this.controller?.onPageShow()
+    this.applyAccent()
     if (this.observing) return
     try {
       sensor.on(sensor.SensorId.GRAVITY, this.gravity, { interval: 50000000 })

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import adapt
+import device_tests
 
 
 class SourceTests(unittest.TestCase):
@@ -45,3 +46,12 @@ class SourceTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "Unexpected material"):
                 adapt.kolor(Path(tmp), Path(__file__))
+
+    def test_device_log_requires_successful_run_and_back_test(self):
+        ok = ("HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice\n"
+              "[  PASSED  ] 181 tests.\nMiuixNativeTests status=0 tests=181 ignored=0 suites=24")
+        self.assertIn("status=0", device_tests.check(ok))
+        for partial in ("", ok.replace("status=0", "status=1"), ok.replace("ignored=0", "ignored=1"),
+                        ok.replace("181", "180"), ok.replace("HarmonyBackDispatcherTest", "Other")):
+            with self.assertRaises(ValueError):
+                device_tests.check(partial)

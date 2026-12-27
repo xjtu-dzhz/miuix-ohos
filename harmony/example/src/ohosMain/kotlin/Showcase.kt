@@ -53,7 +53,7 @@ internal fun Showcase(window: MiuixWindowController) {
     val theme = remember(dark, seed) {
         ThemeController(
             colorSchemeMode = if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
-            keyColor = listOf(Color(0xff5066dc), Color(0xff00886b), Color(0xffb44b29))[seed],
+            keyColor = listOf(null, Color(0xff00886b), Color(0xffb44b29))[seed],
         )
     }
     val nav = rememberNavController<Page>(Page.Home)
@@ -72,7 +72,10 @@ internal fun Showcase(window: MiuixWindowController) {
                             item { Materials(effects) }
                             item { SwitchPreference(title = "Dark mode", checked = dark, onCheckedChange = { dark = it }) }
                             item { SwitchPreference(title = "Glass and blur", checked = effects, onCheckedChange = { effects = it }) }
-                            item { Action("Change palette") { seed = (seed + 1) % 3 } }
+                            item {
+                                val name = listOf("System", "Jade", "Copper")[seed]
+                                Action("Change palette · $name") { seed = (seed + 1) % 3 }
+                            }
                             item { Action("Controls and preferences") { nav.push(Page.Controls) } }
                             item { Action("Search and overlays") { nav.push(Page.Overlays) } }
                             item { WindowActions(window) }

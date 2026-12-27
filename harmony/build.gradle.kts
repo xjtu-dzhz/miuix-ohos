@@ -1,6 +1,7 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
@@ -15,9 +16,7 @@ val repo = rootDir.parentFile
 val python = providers.gradleProperty("python").orElse("python3")
 val overlay = layout.buildDirectory.dir("compat")
 val sources = file("patches.json")
-val patchedPaths = sources.readLines().mapNotNull { line ->
-    Regex(""""([^"]+\.kt)"""").find(line)?.groupValues?.get(1)
-}.map { repo.resolve(it) }.toSet()
+val patchedPaths = (JsonSlurper().parse(sources) as Map<*, *>).keys.map { repo.resolve(it as String) }.toSet()
 
 val checkSources = tasks.register<Exec>("checkSources") {
     inputs.files(sources, file("tools/adapt.py"), repo.resolve("gradle/libs.versions.toml"))
@@ -60,7 +59,8 @@ subprojects {
             }
         }
         tasks.withType<org.gradle.jvm.tasks.Jar>().configureEach {
-            from(repo.resolve("LICENSE")) { into("META-INF") }
+            from(listOf(repo.resolve("LICENSE"), rootProject.file("NOTICE.md"))) { into("META-INF") }
+            from(rootProject.file("licenses")) { into("META-INF/licenses") }
         }
     }
     val upstream = repo.resolve(module).resolve("src")
@@ -91,6 +91,7 @@ subprojects {
             val skiko = create("skikoMain") { dependsOn(common) }
             if (module == "miuix-material") skiko.kotlin.exclude("**/DeviceTilt.skiko.kt")
             if (module == "miuix-nav") skiko.kotlin.exclude("**/NavSystemCornerRadius.skiko.kt")
+            if (module == "miuix-ui") skiko.kotlin.exclude("**/DynamicColors.skiko.kt")
             val ohos = maybeCreate("ohosMain")
             getByName("ohosArm64Main").dependsOn(ohos)
             getByName("ohosX64Main").dependsOn(ohos)
@@ -115,4 +116,3 @@ subprojects {
         }
     }
 }
-

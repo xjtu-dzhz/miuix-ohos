@@ -1,6 +1,7 @@
 """Inspect the real Maven repository, including metadata, source archives and native variants."""
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_DEFLATED
+import hashlib
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -32,6 +33,7 @@ def check(name, deps):
         sources = directory / f"{base}-sources.jar"
         with ZipFile(sources) as jar:
             assert any(p.endswith(".kt") for p in jar.namelist()), sources
+            assert {"META-INF/LICENSE", "META-INF/NOTICE.md", "META-INF/licenses/MaterialKolor.txt"} <= set(jar.namelist())
             if name == "window":
                 assert any(p.endswith("MiuixWindow.ets") for p in jar.namelist()), sources
         if suffix:
@@ -48,3 +50,22 @@ def check(name, deps):
 
 for module, dependencies in MODULES.items():
     check(module, dependencies)
+
+# Include only the verified version and coordinates, never adjacent private artifacts.
+output = ROOT / "build/artifacts/miuix-local-maven.zip"
+output.parent.mkdir(parents=True, exist_ok=True)
+with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+    for module in MODULES:
+        for suffix in ("", "-ohosarm64", "-ohosx64"):
+            artifact = f"miuix-{module}{suffix}"
+            directory = REPO / artifact / VERSION
+            for tail in (".pom", ".module", "-sources.jar", ".klib" if suffix else ".jar"):
+                path = directory / f"{artifact}-{VERSION}{tail}"
+                archive.write(path, GROUP.replace(".", "/") + "/" + path.relative_to(REPO).as_posix())
+    archive.write(ROOT.parent / "LICENSE", "LICENSE")
+    archive.write(ROOT / "NOTICE.md", "NOTICE.md")
+    for license_file in sorted((ROOT / "licenses").glob("*.txt")):
+        archive.write(license_file, "licenses/" + license_file.name)
+digest = hashlib.sha256(output.read_bytes()).hexdigest()
+output.with_suffix(".zip.sha256").write_text(f"{digest}  {output.name}\n")
+print(output, digest)
