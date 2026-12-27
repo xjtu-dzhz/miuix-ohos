@@ -8,7 +8,7 @@ ten library projects and a gallery. It uses the same Miuix packages as upstream.
 
 | Build | Kotlin | Compose | Other inputs |
 | --- | --- | --- | --- |
-| Upstream 11f6898c | 2.5.0 | 1.13.0 | Gradle 9.9.4, AGP 9.5.3 |
+| Upstream 73b8e854 | 2.5.0 | 1.13.0 | Gradle 9.9.4, AGP 9.5.3 |
 | Harmony | 2.4.21-0.1.0 | 1.12.0-0.1.0 | Gradle 9.6.1, Skiko 0.150.1-0.1.0, JDK 21 |
 | Gallery host | OHOS ARM64 or x64 | @cpf-kmp-cmp/compose 1.12.0-0.1.0 | HarmonyOS API 17 minimum, newer window APIs guarded |
 
@@ -21,6 +21,10 @@ For HAPs, install DevEco Studio or the compatible command-line tools. Put
 and `HOS_SDK_HOME` to the SDK directory containing `default`. The build needs
 access to the [CPF repository](https://maven.eazytec-cloud.com/nexus/repository/maven-public/),
 Maven Central and OHPM. No other checkout is needed.
+
+Use Node 24 for `node --test tests/host.test.mjs` before putting the SDK's Node
+on PATH. These tests exercise the ArkTS callbacks with simulated window and sensor
+events. Building the HAP separately checks the ArkUI layout and SDK bindings.
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -84,9 +88,15 @@ or signing task runs in the workflow.
   `HarmonyBackDispatcher` for the window and give Compose the first chance to
   consume back. The host sends one completion through the fallback. Interactive
   Miuix swipes support progress. System gesture progress depends on the host API.
-- Provide `LocalHarmonyBrand`, `LocalDeviceGravity` and `LocalSystemCornerRadiusPx`
-  using the ArkUI theme, visible-page sensor and window callbacks. If unavailable,
-  the fallbacks are the upstream palette, neutral tilt and zero radius.
+- Provide `LocalHarmonyBrand` and `LocalSystemCornerRadiusPx` from the theme and
+  the window's own display. Only use display corners for a window spanning that
+  display. Floating windows use their own radius. The host merges window events
+  in the same turn and sends only changed snapshots after the initial one.
+- `LocalDeviceGravity` accepts an existing `State<GravitySample?>` or one
+  `HarmonyGravitySource` per host. Its callback tells the host when the first
+  `rememberDeviceTilt` reader arrives or the last leaves. The gallery uses
+  command 0 for this signal. Subscribe only while visible, focused and requested.
+  Send `update(null)` on suspension. Missing sensors keep the light neutral.
 - `miuix-window` exposes `HarmonyWindowState` and `MiuixWindowController`.
   Copy `ohosMain/ets/MiuixWindow.ets` from the source JAR into the host. Follow
   [Index.ets](example/host/entry/src/main/ets/pages/Index.ets),
@@ -96,7 +106,10 @@ or signing task runs in the workflow.
   commands. Requests are asynchronous, and system policy decides the outcome.
   The gallery binds one singleton Ability. Multiple windows require separate
   per-window bridge contexts.
-- For devices with slow rendering, disable the gallery's glass and blur switch.
+- The gallery records the overlay list only from opening a glass dialog or sheet
+  through the end of its exit animation. Keep capture alive through
+  `onDismissFinished` and ignore callbacks for previous instances.
+  For devices with slow rendering, disable the gallery's glass and blur switch.
   Keep a regular opaque surface when disabling an effect in your own component.
 
 ## Synchronize upstream
