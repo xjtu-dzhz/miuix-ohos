@@ -14,3 +14,61 @@
 3. 接入窗口和宿主，链接示例，组装未签名 HAP。
 4. 验证 Maven 本地发布、独立消费者和 Linux CI 配置。
 5. 检查官方平台，整理双语说明与验收记录。
+
+## 本次验收的范围
+
+构建和接入方法见[中文说明](README.zh-CN.md)与[英文说明](README.md)。以 `11f6898c` 为基线，根构建、原有工作流和原平台源码未改动。鸿蒙代码仅在 `harmony/`，新增工作流位于 `.github/workflows/harmonyos.yml`。目录名、包名和库之间的依赖边界保留。示例以共享库形式链接十个模块。KLIB 编译通过不等于该库的每个 API 均经过真机调用。
+
+| 模块 | ARM64 / x64 KLIB | 实现与验证边界 |
+| --- | --- | --- |
+| miuix-core | 通过 / 通过 | 平台识别、物理像素圆角转 dp。缺失圆角回退为零 |
+| miuix-material | 通过 / 通过 | 共用材质与图形生命周期。ArkUI 可见期间订阅重力，未接入传感器时保持中性 |
+| miuix-icons-symbol | 通过 / 通过 | 保留可变图标，运行 6 项原生测试 |
+| miuix-ui | 通过 / 通过 | 主题、控件、弹层与 MaterialKolor。窗口逻辑尺寸无效时按像素和当前密度换算 |
+| miuix-preference | 通过 / 通过 | 模拟器验证选项切换、弹出菜单与选择结果 |
+| miuix-nav | 通过 / 通过 | 保留 NavKey、NavBackStack、NavController、NavDisplay、转场、状态存取、Lifecycle、ViewModel 和 NavigationEvent。验证滑动返回、系统返回及弹层优先级 |
+| miuix-squircle | 通过 / 通过 | 使用当前连续圆角实现。真机屏幕和自由窗口边缘仍需对比 |
+| miuix-blur | 通过 / 通过 | 继续用 Skiko RenderEffect 和 SkSL。缺少 localClipBounds 时只提前过滤空矩形，剩余裁剪交给 Skia |
+| miuix-glass | 通过 / 通过 | 原有材质、折射、阴影与模糊代码参与构建。运行 42 项原生测试，模拟器查看胶囊和玻璃弹窗 |
+| miuix-window | 通过 / 通过 | 独立 Kotlin 窗口模型和 ArkTS 监听器。模拟器验证手机窗口尺寸与焦点，JVM 测试能力判断，PC 和平板操作待真机 |
+
+## 兼容性和维护
+
+- 直接引用上游 commonMain、skikoMain 及少量可复用的非触摸滚动、图层记录、导航栏实现。生成目录只存兼容文件和选定的官方示例。38 个上游文件带有源码摘要，包含两个示例文件。版本或摘要不匹配时构建中止。
+- CPF 1.12 使用 derivedStateOf 和 AnimatedVisibility 别名，处理 TAU、原生元数据中的 JVM 注解、TextField 输入限制和窗口尺寸差异。Compose 1.13 的捕获动画行为与 1.12 实现仍需逐帧对照。
+- MaterialKolor 6.1.0 从带 SHA-256 的源码包构建。五处 Poko 类型改为数据类，处理自定义 copy 冲突和构造器可见性。ViewingConditions 的内部数组改为不可变语义的列表，测试覆盖复制、相等和哈希。依赖清单见 [NOTICE.md](NOTICE.md)。
+- 系统完成事件交给单一返回分发器。应用内滑动提供交互动画，未声称支持系统逐帧预测返回。模拟器测试过从二级页返回、关闭弹窗后保留当前页。进程被系统回收后的状态恢复仍需额外验证。
+- [Window 公开接口](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/arkts-apis-window-window/) 与本机 SDK 声明是窗口桥接依据。监听尺寸、焦点、状态、安全区和自由窗口切换。进入可用的悬浮或最大化模式时尝试替换系统装饰。移动、最小化、最大化、恢复、关闭、调整尺寸、全屏与圆角请求由宿主执行，能力不足时保留系统行为。桌面原实现仍使用原平台接口。
+- 检查了 DrawBackdropModifier 和 LayerBackdropModifier 的解绑释放路径。保留原有资源回收机制，页面隐藏时撤销重力订阅，宿主销毁时释放窗口监听和 N-API 引用。示例可关闭玻璃与模糊。未做长时间 GPU 内存、帧时间、功耗和多窗口压力测试。
+
+## 验证结果
+
+| 项目 | 结果 |
+| --- | --- |
+| Android | Windows 本机未安装 Android SDK，首次构建在 SDK 检查处终止。[Linux 上的 Android Example](https://github.com/JimmyWang0417/miuix/actions/runs/52061893992/job/160976732035) 已通过 unsigned assembleDebug |
+| Desktop JVM | 667 项通过，失败、错误和跳过均为 0。统计范围是根工程各库 desktopTest 报告 |
+| JS / WasmJS | 两项 Kotlin 编译任务通过。未执行浏览器端 UI 自动化 |
+| iOS / macOS | 原目标和构建配置保留。当前 Windows 环境未进行 Apple 编译和运行 |
+| 适配与格式 | 5 项 Python 检查通过。独立 JVM 工程的 3 项颜色算法、2 项窗口策略测试通过。根工程 spotlessCheck 通过 |
+| OHOS 编译 | 十个库和示例的 ohosArm64、ohosX64 主源码编译通过。四个有原生用例的库的测试源码也在两个架构编译通过 |
+| OHOS 原生测试 | x64 模拟器中 25 个套件、183 项通过，0 跳过。包括导航 127、玻璃 42、图标 6、UI 8。通过独立测试 HAP 调用 Kotlin/Native 的测试运行器。命令行直接运行 kexe 时系统动态链接器无法加载 Ark 运行库。ARM64 仅编译测试源码 |
+| 链接与打包 | ARM64 与 x64 分别输出 libkn.so、libentry.so 和未签名调试 HAP，校验 ELF 架构、ArkTS 字节码、模块清单、许可证资源和 ZIP 校验和通过 |
+| 模拟器 | x86_64 手机模拟器安装并启动。验证深色和配色切换、玻璃及模糊、控件及偏好页、滑动返回、单次系统返回、玻璃弹窗、菜单选择、普通和玻璃底部抽屉、全屏进入与退出。TextField 和 SearchBar 已渲染，未做输入法组合输入的全量验证 |
+| CI | [7ca0ca30 的 Linux 记录](https://github.com/JimmyWang0417/miuix/actions/runs/52061893992) 中 Android 和 OHOS 均通过，已上传 ARM64 示例、x64 测试 HAP、Maven ZIP 和 JVM 报告。该次运行早于背景和窗口尺寸修复，后续记录以[分支工作流](https://github.com/JimmyWang0417/miuix/actions/workflows/harmonyos.yml?query=branch%3Afeat%2Fharmonyos)为准 |
+| Maven | 本地版本 `io.github.jimmywang0417:miuix-*:0.9.5-ohos.1-SNAPSHOT`。10 个根发布与 20 个 ABI 发布逐项检查 POM、Gradle 元数据、源码归档、KLIB 和模块依赖。独立消费者从 Maven Local 和解压到空目录的 ZIP 各编译双架构通过 |
+
+首次启动曾因协程主线程尚未注册而崩溃，已在创建控制器前初始化。模拟器复测还发现过转场后的透明背景和只有遮罩的抽屉。已为示例页面增加独立背景，在库内为无效 dp 尺寸增加像素换算，并逐项复测。构建仍可能输出第三方多语言资源重名、HAR sourceMapsPath 缺失与编译器目标特性警告。
+
+### 尚待验证
+
+未接入 ARM64 真机、纯 OpenHarmony 系统、平板自由窗口和鸿蒙 PC。优先在可签名设备上验证底部安全区、输入法、窗口模式切换、系统装饰回退、标题栏拖动、最小化与恢复、缩放、实际圆角、外接鼠标和传感器方向。其次压力测试前后台切换、玻璃叠层、长列表和连续返回。尚未发布外部 Maven 制品，没有使用私钥或签名凭据。
+
+## 原平台复测命令
+
+在根目录使用相应系统的 Gradle Wrapper。Android 命令需要本机 SDK，初始化脚本只对这次调试构建取消签名配置。
+
+```bash
+./gradlew spotlessCheck
+./gradlew compileKotlinDesktop desktopTest compileKotlinJs compileKotlinWasmJs --continue
+./gradlew -I harmony/tools/unsigned.gradle :example:android:assembleDebug
+```

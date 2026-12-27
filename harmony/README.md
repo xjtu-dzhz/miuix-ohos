@@ -1,0 +1,110 @@
+# Miuix for OpenHarmony and HarmonyOS NEXT
+
+[中文](README.zh-CN.md) · [Verification and remaining work](PORTING.md) · [Third-party notices](NOTICE.md)
+
+The repository root retains the upstream Android, iOS, macOS, JVM, JS and WasmJS build.
+Run the commands below **inside harmony**. This is an independent Gradle build with
+ten library projects and a gallery. It uses the same Miuix packages as upstream.
+
+| Build | Kotlin | Compose | Other inputs |
+| --- | --- | --- | --- |
+| Upstream 11f6898c | 2.5.0 | 1.13.0 | Gradle 9.9.4, AGP 9.5.3 |
+| Harmony | 2.4.21-0.1.0 | 1.12.0-0.1.0 | Gradle 9.6.1, Skiko 0.150.1-0.1.0, JDK 21 |
+| Gallery host | OHOS ARM64 or x64 | @cpf-kmp-cmp/compose 1.12.0-0.1.0 | HarmonyOS API 17 minimum, newer window APIs guarded |
+
+## Build and verify
+
+Use JDK 21, Python 3.10+ and the matching CPF Kotlin/Native distribution.
+Set `CPF_KOTLIN_NATIVE_HOME` to the unpacked directory containing `bin/konanc`.
+For HAPs, install DevEco Studio or the compatible command-line tools. Put
+`node`, `ohpm`, `hvigorw` and optionally `hdc` on PATH. Set `DEVECO_SDK_HOME`
+and `HOS_SDK_HOME` to the SDK directory containing `default`. The build needs
+access to the [CPF repository](https://maven.eazytec-cloud.com/nexus/repository/maven-public/),
+Maven Central and OHPM. No other checkout is needed.
+
+```bash
+python3 -m unittest discover -s tests -v
+./gradlew -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" \
+  compileKotlinOhosArm64 compileKotlinOhosX64 \
+  compileTestKotlinOhosArm64 compileTestKotlinOhosX64 publishToMavenLocal
+python3 tools/check_publications.py
+./gradlew -p consumer -Pkotlin.native.home="$CPF_KOTLIN_NATIVE_HOME" compileKotlinOhosArm64 compileKotlinOhosX64
+./gradlew -p tests jvmTest
+python3 tools/hap.py arm64-v8a
+python3 tools/hap.py x86_64
+python3 tools/hap.py x86_64 --tests
+hdc list targets
+python3 tools/device_tests.py --device <emulator-id>
+```
+
+PowerShell users can follow the [Windows commands](README.zh-CN.md).
+Run the builds sequentially. The instrumented variant uses the same Gradle link output
+as the gallery and a separate bundle ID ending in `.tests`. It runs the actual Kotlin/Native
+suites under ArkUI with the main dispatcher installed. The verifier installs only
+that test bundle on the specified target, reads its PID's log, and rejects a failing,
+incomplete or ignored suite. Use a development emulator accepting unsigned HAPs.
+A standalone test executable may link successfully but fail to load the Ark runtime in a shell.
+
+The unsigned HAPs, Maven ZIP and SHA-256 files appear in `build/artifacts`.
+The packaging tool validates the manifest, ArkTS bytecode, ABI of three shared
+libraries, license resources and ZIP CRC. It stages the host under
+`example/build/host`. Edit the template under `example/host`, not the generated copy.
+
+## Consume the libraries
+
+Use a CPF KMP build with OHOS targets and the same repositories as
+[consumer/settings.gradle.kts](consumer/settings.gradle.kts). The sample resolves
+the fork's group exclusively from Maven Local. After local publication, add only
+the modules you use to your OHOS source set.
+
+```kotlin
+val release = "0.9.5-ohos.1-SNAPSHOT"
+implementation("io.github.jimmywang0417:miuix-ui:$release")
+implementation("io.github.jimmywang0417:miuix-nav:$release")
+implementation("io.github.jimmywang0417:miuix-glass:$release")
+```
+
+The fork coordinates contain OHOS variants only. Keep upstream coordinates
+in the upstream build. Avoid combining both Miuix implementations in a single
+target. The ZIP can also be extracted as an isolated file-based Maven repository.
+GitHub Packages is opt-in through `enableGitHubPackages`. No remote publishing
+or signing task runs in the workflow.
+
+## Host integration
+
+- Initialize the main dispatcher before creating Compose. Use one
+  `HarmonyBackDispatcher` for the window and give Compose the first chance to
+  consume back. The host sends one completion through the fallback. Interactive
+  Miuix swipes support progress. System gesture progress depends on the host API.
+- Provide `LocalHarmonyBrand`, `LocalDeviceGravity` and `LocalSystemCornerRadiusPx`
+  using the ArkUI theme, visible-page sensor and window callbacks. If unavailable,
+  the fallbacks are the upstream palette, neutral tilt and zero radius.
+- `miuix-window` exposes `HarmonyWindowState` and `MiuixWindowController`.
+  Copy `ohosMain/ets/MiuixWindow.ets` from the source JAR into the host. Follow
+  [Index.ets](example/host/entry/src/main/ets/pages/Index.ets),
+  [entry.cpp](example/host/entry/src/main/cpp/entry.cpp) and
+  [Host.kt](example/src/ohosMain/kotlin/Host.kt) for the UI-thread bridge.
+  Attach and detach with the page. Use the reported capabilities before showing
+  commands. Requests are asynchronous, and system policy decides the outcome.
+  The gallery binds one singleton Ability. Multiple windows require separate
+  per-window bridge contexts.
+- For devices with slow rendering, disable the gallery's glass and blur switch.
+  Keep a regular opaque surface when disabling an effect in your own component.
+
+## Synchronize upstream
+
+Fetch `upstream`, create a review branch from `feat/harmonyos`, and inspect
+`git diff HEAD...upstream/main -- 'miuix-*' example/shared gradle` from the root.
+Apply the reviewed upstream changes on that branch. Never refresh hashes blindly.
+The catalog version checks and [patches.json](patches.json) protect the files
+changed by [adapt.py](tools/adapt.py). Review each changed path, update its rule,
+and recompute SHA-256 from UTF-8 source with LF endings. Run the checks above
+and the upstream regression commands in [PORTING.md](PORTING.md) before merging.
+
+The [Linux workflow](../.github/workflows/harmonyos.yml) prepares a checksum-pinned
+compiler and SDK, compiles both ABIs, runs Python and JVM tests, publishes locally,
+checks the consumer and uploads the ARM64 gallery and x64 test HAP. Device execution
+is separate. A separate Android job builds the unsigned upstream example.
+When using a licensed original SDK ZIP, configure `HARMONY_TOOLS_URL` with the
+matching digest in [linux.sh](tools/linux.sh). Without that variable, the workflow
+uses the pinned public split archive. Review distribution terms for your environment.
