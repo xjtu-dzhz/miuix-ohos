@@ -30,6 +30,31 @@ class SourceTests(unittest.TestCase):
             self.assertIn("LocalSystemCornerRadiusPx.current", text)
             self.assertEqual(5, text.count("val windowInfo = currentWindowBounds()"))
 
+    def test_blur_invalidation_uses_the_capture_only_for_standard_sampling(self):
+        with TemporaryDirectory() as tmp:
+            adapt.sources(Path(tmp))
+            draw = next(Path(tmp).rglob("DrawBackdropModifier.kt")).read_text(encoding="utf-8")
+            placement = draw[draw.index("override fun onGloballyPositioned"):draw.index("override fun onObservedReadsChanged")]
+            self.assertIn("enabled && backdrop.isCoordinatesDependent", placement)
+            self.assertIn("layerBlock == null && onDrawBackdrop === DefaultOnDrawBackdrop", placement)
+            self.assertIn("(backdrop as? LayerBackdrop)?.backdropCoordinates", placement)
+            self.assertIn("source?.localPositionOf(coordinates)", placement)
+            self.assertIn("relative ?: coordinates.positionInWindow()", placement)
+            self.assertIn("backdropPosition.clear()", draw[draw.index("override fun onDetach()"):])
+            self.assertNotIn("lastPositionInWindow", draw)
+            self.assertNotIn("boundsInWindow", draw)
+
+    def test_full_resolution_tile_cache_preserves_clip_and_halo(self):
+        with TemporaryDirectory() as tmp:
+            adapt.sources(Path(tmp))
+            draw = next(Path(tmp).rglob("DrawBackdropModifier.kt")).read_text(encoding="utf-8")
+            tiles = draw[draw.index("private fun DrawScope.drawFullResolutionTiles"):draw.index("private fun releaseEffectTiles")]
+            self.assertIn("if (effectTileSize != size) {\n            releaseEffectTiles()", tiles)
+            self.assertIn("val bounds = cached?.bounds ?: Rect(", tiles)
+            self.assertLess(tiles.index("if (clipCanvas.rejectsTile(bounds)) continue"), tiles.index("createGraphicsLayer()"))
+            self.assertIn("val overlap = EFFECT_TILE_OVERLAP_PX", tiles)
+            self.assertIn("clipRect(bounds.left, bounds.top, right, bottom)", tiles)
+
     def test_changed_or_deleted_source_is_rejected(self):
         locks = json.loads((adapt.HARMONY / "patches.json").read_text())
         with TemporaryDirectory() as tmp:
@@ -52,12 +77,13 @@ class SourceTests(unittest.TestCase):
 
     def test_device_log_requires_successful_run_and_back_test(self):
         ok = ("HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice\n"
+              "HarmonyBackDispatcherTest.disposalCancelsOnlyTheActiveGestureAndRejectsLateInput\n"
               "WindowMetricsTest.handlesUnmeasuredAndResizedSurfaces\n"
               "HarmonyGravitySourceTest.sharesOneSubscriptionAndClearsStaleSamples\n"
-              "[  PASSED  ] 184 tests.\nMiuixNativeTests status=0 tests=184 ignored=0 suites=26")
+              "[  PASSED  ] 185 tests.\nMiuixNativeTests status=0 tests=185 ignored=0 suites=26")
         self.assertIn("status=0", device_tests.check(ok))
         for partial in ("", ok.replace("status=0", "status=1"), ok.replace("ignored=0", "ignored=1"),
-                        ok.replace("184", "183"), ok.replace("26", "25"),
+                        ok.replace("185", "184"), ok.replace("26", "25"), ok.replace("disposalCancels", "Other"),
                         ok.replace("HarmonyGravitySourceTest", "Other"), ok.replace("HarmonyBackDispatcherTest", "Other"),
                         ok.replace("WindowMetricsTest", "Other")):
             with self.assertRaises(ValueError):

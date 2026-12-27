@@ -13,6 +13,7 @@ export class MiuixWindow {
   private publish: (snapshot: number[]) => void
   private active: boolean = false
   private custom: boolean = false
+  private decorRejected: boolean = false
   private free: boolean = false
   private immersive: boolean = false
   private unavailable: number = 0
@@ -43,6 +44,7 @@ export class MiuixWindow {
   }
   private modeChanged = (): void => {
     this.unavailable = 0
+    this.decorRejected = false
     this.changed()
   }
   private displayChanged = (id: number): void => {
@@ -60,6 +62,7 @@ export class MiuixWindow {
   attach(): void {
     if (this.active) return
     this.active = true
+    this.decorRejected = false
     this.listen(true)
     this.update()
   }
@@ -111,13 +114,32 @@ export class MiuixWindow {
   }
 
   private caption(enabled: boolean): void {
-    if (enabled === this.custom) return
+    if (enabled === this.custom || (enabled && this.decorRejected)) return
     try {
       this.win.setWindowDecorVisible(!enabled)
       this.custom = enabled
     } catch (e) {
+      // A denied title-bar request must not be retried on every drag/size event.
+      const error = e as BusinessError
+      if (enabled && (error.code === 801 || error.code === 1300004 || error.code === 201)) {
+        this.decorRejected = true
+      }
       console.warn('Using system decoration', e)
     }
+  }
+
+  private boundedSize(value: number, minimum?: number, maximum?: number): number {
+    const lower = minimum !== undefined && minimum > 0 ? minimum : 1
+    const size = Math.max(value, lower)
+    return maximum !== undefined && maximum >= lower ? Math.min(size, maximum) : size
+  }
+
+  private async resize(width: number, height: number): Promise<void> {
+    // Limits are pixels and can change with the display. Read only on an explicit request.
+    let limits: window.WindowLimits = {}
+    try { limits = this.win.getWindowLimits() } catch (_) { /* Let the window manager validate. */ }
+    await this.win.resize(this.boundedSize(width, limits.minWidth, limits.maxWidth),
+      this.boundedSize(height, limits.minHeight, limits.maxHeight))
   }
 
   private update(): void {
@@ -191,7 +213,7 @@ export class MiuixWindow {
         case 3: await w.maximize(window.MaximizePresentation.EXIT_IMMERSIVE); break
         case 4: await w.recover(); break
         case 5: await this.context.terminateSelf(); break
-        case 6: await w.resize(first, second); break
+        case 6: await this.resize(first, second); break
         case 7:
         case 8:
           const enter = code === 7

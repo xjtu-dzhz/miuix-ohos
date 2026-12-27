@@ -48,6 +48,58 @@ def transform(path, text):
         text = once(text, "actual fun getRoundedCorner(): Dp = 0.dp",
                     "actual fun getRoundedCorner(): Dp = with(androidx.compose.ui.platform.LocalDensity.current) "
                     "{ LocalSystemCornerRadiusPx.current.coerceAtLeast(0f).toDp() }")
+    if path.endswith("/DrawBackdropModifier.kt"):
+        text = once(text, "private var lastPositionInWindow: Offset = Offset.Unspecified",
+                    "private val backdropPosition = HarmonyBackdropPosition()")
+        text = once(text, """            layoutCoordinates = coordinates
+            if (backdrop.isCoordinatesDependent) {
+                val pos = coordinates.positionInWindow()
+                if (pos != lastPositionInWindow) {
+                    lastPositionInWindow = pos
+                    if (enabled) {
+                        requestDraw()
+                    }
+                }
+            } else {
+                lastPositionInWindow = Offset.Unspecified""",
+                    """            if (layoutCoordinates !== coordinates) backdropPosition.clear()
+            layoutCoordinates = coordinates
+            if (enabled && backdrop.isCoordinatesDependent) {
+                // Match LayerBackdrop.drawBackdrop's sample origin. A shared translation
+                // of the source and consumer does not change the recorded sampling commands.
+                var source = if (layerBlock == null && onDrawBackdrop === DefaultOnDrawBackdrop) {
+                    (backdrop as? LayerBackdrop)?.backdropCoordinates
+                } else {
+                    null
+                }
+                val relative = try {
+                    source?.localPositionOf(coordinates)
+                } catch (_: Exception) {
+                    // Separate coordinate trees can reject localPositionOf.
+                    source = null
+                    null
+                }
+                val pos = relative ?: coordinates.positionInWindow()
+                val extent = source?.size ?: IntSize.Zero
+                if (!pos.isSpecified || !pos.x.isFinite() || !pos.y.isFinite()) {
+                    backdropPosition.clear()
+                    requestDraw()
+                } else if (backdropPosition.update(source, pos.x, pos.y, extent.width, extent.height)) {
+                    requestDraw()
+                }
+            } else {
+                backdropPosition.clear()""")
+        text = once(text, "lastPositionInWindow = Offset.Unspecified", "backdropPosition.clear()")
+        # drawFullResolutionTiles releases its tiles on every surface size change. Reuse the
+        # immutable output rect with its tile, keeping clip rejection and the filter halo intact.
+        text = once(text, "private class EffectTile(val layer: GraphicsLayer)",
+                    "private class EffectTile(val layer: GraphicsLayer, val bounds: Rect)")
+        text = once(text, "val bounds = Rect(left.toFloat(), top.toFloat(), right, bottom)",
+                    """val key = IntOffset(left, top)
+                val cached = effectTiles[key]
+                val bounds = cached?.bounds ?: Rect(left.toFloat(), top.toFloat(), right, bottom)""")
+        text = once(text, "val tile = effectTiles.getOrPut(IntOffset(left, top)) { EffectTile(graphicsContext.createGraphicsLayer()) }",
+                    "val tile = cached ?: EffectTile(graphicsContext.createGraphicsLayer(), bounds).also { effectTiles[key] = it }")
     if path.endswith("/RenderEffectCompat.skiko.kt"):
         text = once(text, "import androidx.compose.ui.graphics.skiaCanvas\n", "")
         text = once(text, """    val clip = skiaCanvas.localClipBounds

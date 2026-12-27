@@ -149,14 +149,19 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    // Compose forwards an unconsumed event to the sole fallback below.
+    // The host receives completion only. Miuix owns interactive in-app swipes.
+    if (!this.alive || !this.visible || !this.windowVisible) return false
     return this.controller?.onBackPress() ?? false
+  }
+
+  private onUnhandledBack(): boolean {
+    return this.alive && this.visible && this.windowVisible && native.back()
   }
 
   build() {
     Stack() {
       if (this.controller) {
-        Compose({ controller: this.controller, libraryName: 'entry', onBackPressed: () => native.back() })
+        Compose({ controller: this.controller, libraryName: 'entry', onBackPressed: () => this.onUnhandledBack() })
       }
     }.width('100%').height('100%')
   }

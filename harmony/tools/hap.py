@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +43,19 @@ def verify(hap, abi):
             raise ValueError("Corrupt HAP entry")
 
 
+def run_link(args):
+    # CPF 2.4.21 registers an empty directory for deletion before copying Skia
+    # into it. Own the whole directory so even a failed link leaves no archives.
+    # Gradle forwards java.io.tmpdir to the OHOS compiler JVM. The property is
+    # immutable, so never keep a daemon tied to this one-off directory.
+    output = ROOT / "build"
+    output.mkdir(exist_ok=True)
+    if output.resolve() != output:
+        raise ValueError(f"Refusing redirected build directory: {output}")
+    with TemporaryDirectory(prefix="kn-", dir=output) as scratch:
+        subprocess.run([*args, "--no-daemon", f"-Djava.io.tmpdir={scratch}"], cwd=ROOT, check=True)
+
+
 def build(abi, tests=False, release=False):
     if tests and release:
         raise ValueError("The native test runner requires a debug build")
@@ -53,7 +67,7 @@ def build(abi, tests=False, release=False):
         args.append("-PdeviceTests=true")
     if os.environ.get("CPF_KOTLIN_NATIVE_HOME"):
         args.append("-Pkotlin.native.home=" + os.environ["CPF_KOTLIN_NATIVE_HOME"])
-    subprocess.run([*args, "-Ppython=" + os.sys.executable], cwd=ROOT, check=True)
+    run_link([*args, "-Ppython=" + os.sys.executable])
     suffix = "-tests" if tests else "-release" if release else ""
     stage = EXAMPLE / "build" / "host" / (target + suffix.lstrip("-").title())
     if stage.exists():

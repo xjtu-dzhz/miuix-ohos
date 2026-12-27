@@ -39,11 +39,22 @@ function harness({ shown = true, unavailable = [], api = 24, hasSensors = true, 
       return { displayId: state.displayId, windowRect: rect }
     },
     getWindowStatus: () => state.mode,
-    isInFreeWindowMode: () => false,
+    isInFreeWindowMode: () => state.free ?? false,
+    getWindowLimits() {
+      state.limitReads = (state.limitReads ?? 0) + 1
+      if (!state.limits) throw Error('limits unavailable')
+      return state.limits
+    },
+    async resize(width, height) { state.resized = [width, height] },
+    setWindowDecorVisible(visible) {
+      state.decorCalls = (state.decorCalls ?? 0) + 1
+      if (state.denyDecor) throw Object.assign(Error('system decoration required'), { code: 801 })
+      state.decorVisible = visible
+    },
     isFocused: () => state.focused,
     isWindowShowing: () => shown,
     getWindowCornerRadius: () => 8,
-    getWindowAvoidArea: () => ({
+    getWindowAvoidArea: type => state.areas?.[type] ?? ({
       leftRect: { width: 0 }, rightRect: { width: 0 }, topRect: { height: 0 }, bottomRect: { height: state.bottom },
     }),
   }
@@ -61,7 +72,12 @@ function harness({ shown = true, unavailable = [], api = 24, hasSensors = true, 
     off(id, fn) { assert.equal(subscriptions.at(-1), fn); state.stops = (state.stops ?? 0) + 1 },
   }
   const native = {
-    create(fn, haptics) { state.send = fn; state.haptics = haptics; return { onPageShow() {}, onPageHide() {} } },
+    create(fn, haptics) {
+      state.send = fn
+      state.haptics = haptics
+      return { onPageShow() {}, onPageHide() {}, onBackPress() { return state.dispatchBack() } }
+    },
+    back() { state.pops = (state.pops ?? 0) + 1; return true },
     release() {},
     update(buffer) {
       assert.equal(Object.prototype.toString.call(buffer), '[object ArrayBuffer]')
@@ -86,10 +102,97 @@ function harness({ shown = true, unavailable = [], api = 24, hasSensors = true, 
     ColorMetrics: { resourceColor: color => color }, $r: () => ({ alpha: 0 }),
   })
   page.getUIContext = () => ({ getHostContext: () => ({}) })
+  state.dispatchBack = () => page.onUnhandledBack()
   page.aboutToAppear()
   page.onPageShow()
   return { page, callbacks, snapshots, state, samples, subscriptions, colors, rect, panel, status, sensor }
 }
+
+test('back completes through Compose once and never pops a hidden or detached page', async () => {
+  const { page, state, callbacks } = harness()
+  await nextTurn()
+  state.dispatchBack = () => true
+  assert.equal(page.onBackPress(), true)
+  assert.equal(state.pops, undefined)
+  state.dispatchBack = () => page.onUnhandledBack()
+  assert.equal(page.onBackPress(), true)
+  callbacks.get('windowVisibilityChange')(false)
+  assert.equal(page.onBackPress(), false)
+  assert.equal(page.onUnhandledBack(), false)
+  callbacks.get('windowVisibilityChange')(true)
+  page.onPageHide()
+  assert.equal(page.onBackPress(), false)
+  page.aboutToDisappear()
+  assert.equal(page.onUnhandledBack(), false)
+  assert.equal(state.pops, 1)
+})
+
+test('safe area takes the largest inset on each edge without adding the IME', async () => {
+  const { state, callbacks, snapshots } = harness()
+  await nextTurn()
+  const rects = (left, top, right, bottom) => ({
+    leftRect: { width: left }, topRect: { height: top }, rightRect: { width: right }, bottomRect: { height: bottom },
+  })
+  state.areas = [rects(0, 80, 0, 40), rects(32, 96, 12, 0), rects(64, 0, 64, 0),
+    rects(0, 0, 0, 960), rects(0, 0, 0, 60)]
+  callbacks.get('avoidAreaChange')({ type: 1 })
+  await nextTurn()
+  assert.deepEqual(snapshots.at(-1).slice(7, 11), [32, 96, 12, 60])
+  state.areas[1] = rects(0, 0, 0, 0)
+  callbacks.get('avoidAreaChange')({ type: 1 })
+  await nextTurn()
+  assert.deepEqual(snapshots.at(-1).slice(7, 11), [0, 80, 0, 60])
+})
+
+test('free windows read current pixel limits only for resize and restore decoration on detach', async () => {
+  const { state, callbacks, page, status, snapshots } = harness()
+  await nextTurn()
+  state.send(6, 1024, 768)
+  assert.equal(state.limitReads, undefined)
+  state.mode = status.FLOATING
+  state.free = true
+  callbacks.get('freeWindowModeChange')(true)
+  await nextTurn()
+  assert.equal(state.decorVisible, false)
+  assert.deepEqual(snapshots.at(-1).slice(4, 6), [1, 1])
+  assert.equal(state.limitReads, undefined)
+  state.limits = { maxWidth: 900, minHeight: 820 }
+  state.send(6, 1024, 768)
+  await nextTurn()
+  assert.deepEqual(state.resized, [900, 820])
+  state.limits = { minWidth: 1100, maxHeight: 600 }
+  state.send(6, 1024, 768)
+  await nextTurn()
+  assert.deepEqual(state.resized, [1100, 600])
+  state.limits = undefined
+  state.send(6, 1024, 768)
+  await nextTurn()
+  assert.deepEqual(state.resized, [1024, 768])
+  page.aboutToDisappear()
+  assert.equal(state.decorVisible, true)
+})
+
+test('denied custom decoration waits for a mode change before retrying', async () => {
+  const { state, callbacks, snapshots, status } = harness()
+  await nextTurn()
+  state.free = true
+  state.mode = status.FLOATING
+  state.denyDecor = true
+  callbacks.get('windowStatusChange')()
+  await nextTurn()
+  for (let i = 0; i < 10; i++) {
+    callbacks.get('windowSizeChange')()
+    await Promise.resolve()
+  }
+  assert.equal(state.decorCalls, 1)
+  assert.equal(snapshots.at(-1)[5], 0)
+  state.denyDecor = false
+  state.mode = status.MAXIMIZE
+  callbacks.get('windowStatusChange')()
+  await nextTurn()
+  assert.equal(state.decorCalls, 2)
+  assert.equal(snapshots.at(-1)[5], 1)
+})
 
 test('a burst reads one fresh snapshot and unchanged values never cross the bridge', async () => {
   const { page, callbacks, snapshots, rect, state } = harness()

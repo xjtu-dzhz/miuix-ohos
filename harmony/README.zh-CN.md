@@ -49,11 +49,16 @@ hdc list targets
 脚本检查对应进程的日志，遇到测试失败、漏跑或跳过会报错。日志保存在 `build/device-tests.log`。
 若模拟器能在同一屏显示首页标题和窗口尺寸，可追加 `--check-gallery`。该检查通过
 `uitest dumpLayout -b` 仅读取测试包的界面，确认启动后窗口宽高均大于零。
+仅测试包在窗口更新或返回回调时记录新的 `MiuixGC` 样本。日志包含回收序号、回收后的 Kotlin 堆字节数
+（缺失为 `-1`）、两段暂停合计纳秒数和稳定引用数量。采样不强制回收，可能跳过中间轮次。
+进程 PSS 另用 `hidumper --mem <pid>` 观测。
 两个变体使用相同的 Gradle 链接目录，请顺序打包。
 
 在 `build/artifacts/` 获取按 ABI 分开的未签名 HAP、独立 Maven ZIP 和 SHA-256 文件。
 打包会检查清单、ArkTS 字节码、三个共享库的架构、许可证资源和 ZIP 完整性。
 宿主模板在 `example/host`，修改请在模板中完成。临时工程位于 `example/build/host`，每次打包会重建。
+每次链接 HAP 使用一次性 Gradle 进程，在 `build/` 下隔离编译器临时目录。链接成功或失败后，
+工具都会清理本次目录，包括 Kotlin/Native 解包的静态库。
 真机安装需要符合设备策略的签名，构建脚本不读签名证书。
 
 ## 比较玻璃与模糊的开销
@@ -99,6 +104,7 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
 - 在创建控制器前初始化协程主线程。每个窗口只使用一个 `HarmonyBackDispatcher`。
   系统返回交给 Compose，未处理的事件走一次回调。示例在非根页面启用随阅读方向变化的手势，
   由 Miuix 驱动进度和转场。系统只提供完成事件时，无法获得系统手势的逐帧进度。
+  释放时仅取消正在进行的手势一次，释放后忽略迟到的事件。
 - 通过 `LocalHarmonyBrand` 传递 ArkUI 品牌色。缺失时回退到上游默认色。选择自定义种子也可生成浅色和深色方案。
 - `LocalDeviceGravity` 可继续接收 `State<GravitySample?>`，也可为每个宿主创建一个 `HarmonyGravitySource`。
   首个 `rememberDeviceTilt` 使用者进入和最后一个离开时触发需求回调。示例用命令 0 传递该信号。
@@ -112,7 +118,9 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
   [entry.cpp](example/host/entry/src/main/cpp/entry.cpp) 和
   [Host.kt](example/src/ohosMain/kotlin/Host.kt) 绑定窗口、焦点、尺寸、安全区和圆角。
   三处示例和类型声明需同步更新。`MiuixWindow` 仍回传 `number[]`，示例通过一个可复用的
-  52 字节 `ArrayBuffer` 传递 13 个有符号 32 位整数，原生侧在回调内同步复制。
+  52 字节 `ArrayBuffer` 传递 13 个有符号 32 位整数，原生侧在回调内同步复制到宿主独享的缓冲区。
+  请求调整窗口时读取当前窗口的像素上下限。沉浸模式下逐边合并系统栏、挖孔和宿主安全区。
+  在外层消费已应用的边距，输入列表再按软键盘高度避让。
   `HarmonyWindowState` 维护快照，`MiuixWindowController` 发送请求。先用 `info.supports(action)`
   判断能力，再根据系统回调确认结果。示例只管理一个单例 Ability，多窗口应用需按窗口分离上下文。
   宿主合并同一轮的窗口通知，首次同步后只发送有变化的快照。窗口铺满所在显示屏时才使用屏幕圆角，

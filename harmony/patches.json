@@ -2,6 +2,7 @@
   "example/shared/src/commonMain/kotlin/component/GroupedCardItems.kt": "0a8b8cf376bb9306207aed7f0d1a8f44057c0a7e67bfdb010f9f54ac1d767b21",
   "example/shared/src/commonMain/kotlin/component/TextFieldSection.kt": "229d010c52d7a610bb6993f2ff619797ac5b706813e7f987ed36721458abb50f",
   "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BlurDefaults.kt": "31ea28bc65022ed297775d41220e3455683418d21eb5a6765bc89eb3362d7cd9",
+  "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/DrawBackdropModifier.kt": "ede3782a7c7ace0cce2af02509569cf5ed6d828f500052ce387df3d53b94c6e7",
   "miuix-blur/src/skikoMain/kotlin/top/yukonga/miuix/kmp/blur/internal/RenderEffectCompat.skiko.kt": "ae0140d47e5712363e4b210601017d0ead7d1076abd16f0f220526a318d55bb9",
   "miuix-core/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/Utils.kt": "90e863d7b8b52c34dc975f5a8db5fd40dfc953c688c204489a6154d7e012e621",
   "miuix-core/src/skikoMain/kotlin/top/yukonga/miuix/kmp/utils/Utils.skiko.kt": "74bc517f2d22ab53a154dd08509b2d76aad4affb642f5f6f05bc2b6eafb49931",

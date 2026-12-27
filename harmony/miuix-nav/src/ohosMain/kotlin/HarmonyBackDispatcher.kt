@@ -14,13 +14,14 @@ class HarmonyBackDispatcher : NavigationEventDispatcherOwner {
     private var consumed = false
     private var dispatching = false
     private var tracking = false
+    private var disposed = false
     override val navigationEventDispatcher = NavigationEventDispatcher(
         OnBackCompletedFallback { consumed = false },
     )
     private val input = DirectNavigationEventInput().also(navigationEventDispatcher::addInput)
 
     fun start(event: NavigationEvent) {
-        if (!tracking) {
+        if (!disposed && !tracking) {
             tracking = true
             input.backStarted(event)
         }
@@ -31,11 +32,14 @@ class HarmonyBackDispatcher : NavigationEventDispatcherOwner {
     }
 
     fun cancel() {
-        if (tracking) input.backCancelled()
+        if (!tracking) return
+        // A cancellation handler may synchronously release its owner.
         tracking = false
+        input.backCancelled()
     }
 
     fun complete(): Boolean {
+        if (disposed) return false
         if (dispatching) return true
         dispatching = true
         tracking = false
@@ -49,7 +53,12 @@ class HarmonyBackDispatcher : NavigationEventDispatcherOwner {
     }
 
     fun dispose() {
-        cancel()
-        navigationEventDispatcher.dispose()
+        if (disposed) return
+        disposed = true
+        try {
+            cancel()
+        } finally {
+            navigationEventDispatcher.dispose()
+        }
     }
 }

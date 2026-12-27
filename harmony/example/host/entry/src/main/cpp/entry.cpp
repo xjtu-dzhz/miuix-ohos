@@ -70,6 +70,9 @@ napi_value update(napi_env env, napi_callback_info info) {
     // Copy before calling Kotlin. The VM owns the reusable buffer.
     std::memcpy(values, data, sizeof(values));
     MiuixWindowUpdate(values);
+#ifdef MIUIX_TESTS
+    MiuixSampleGC();
+#endif
     return nullptr;
 }
 
@@ -97,10 +100,14 @@ napi_value tilt(napi_env env, napi_callback_info info) {
 napi_value back(napi_env env, napi_callback_info) {
     napi_value result;
     napi_get_boolean(env, MiuixBack() != 0, &result);
+#ifdef MIUIX_TESTS
+    MiuixSampleGC();
+#endif
     return result;
 }
 
 napi_value release(napi_env env, napi_callback_info) {
+    if (owner == env && listener) MiuixRelease();
     clear(env);
     return nullptr;
 }

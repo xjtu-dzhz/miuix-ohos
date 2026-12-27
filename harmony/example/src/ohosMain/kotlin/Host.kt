@@ -36,8 +36,12 @@ import top.yukonga.miuix.kmp.window.HarmonyWindowState
 
 // The sample uses a singleton Ability. The N-API module calls these functions on its UI thread.
 private class Host(send: CPointer<CFunction<(Int, Int, Int) -> Unit>>) {
+    // WindowState copies primitive fields synchronously, never retaining this scratch buffer.
+    val windowValues = IntArray(13)
     val back = HarmonyBackDispatcher()
-    val window = HarmonyWindowState { action, x, y -> send(action.code, x, y) }
+    val window = HarmonyWindowState { action, x, y ->
+        if (active === this) send(action.code, x, y)
+    }
     // Command zero is reserved for sensor demand. WindowAction codes start at one.
     val gravity = HarmonyGravitySource { needed ->
         if (active === this) send(0, if (needed) 1 else 0, 0)
@@ -83,7 +87,10 @@ fun brand(rgb: Int) {
 
 @CName("MiuixWindowUpdate")
 fun windowUpdate(values: CPointer<IntVar>?) {
-    if (values != null) active?.window?.update(IntArray(13) { values[it] })
+    val host = active ?: return
+    if (values == null) return
+    for (i in host.windowValues.indices) host.windowValues[i] = values[i]
+    host.window.update(host.windowValues)
 }
 
 @CName("MiuixGravity")
@@ -93,3 +100,12 @@ fun gravity(x: Float, y: Float, z: Float) {
 
 @CName("MiuixBack")
 fun back(): Int = runCatching { if (active?.back?.complete() == true) 1 else 0 }.getOrDefault(0)
+
+@CName("MiuixRelease")
+fun releaseHost() {
+    // ArkUI can tear down a page before its first composition or after onDispose.
+    val host = active ?: return
+    active = null
+    // A cancellation callback must not propagate an exception across the C entry point.
+    runCatching { host.back.dispose() }.onFailure { println("Miuix: Back handler failed during release") }
+}

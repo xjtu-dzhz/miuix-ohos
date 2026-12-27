@@ -68,8 +68,13 @@ internal fun Showcase(window: MiuixWindowController) {
         } else {
             NavSwipeDirection.LeftToRight
         }
-        Scaffold { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
+        // Merge the host's edge-to-edge cutout and indicator with Compose by edge.
+        // CPF already supplies animated IME insets to the editable lists below.
+        val area by remember(window) { derivedStateOf { window.info.run { if (immersive) safeArea else null } } }
+        val system = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val insets = area?.let { system.union(WindowInsets(it.left, it.top, it.right, it.bottom)) } ?: system
+        Scaffold(contentWindowInsets = insets) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (window.info.customCaption) Caption(window)
                 NavDisplay(navController = nav, modifier = Modifier.fillMaxSize()) {
                     entry<Page.Home> {
@@ -92,7 +97,7 @@ internal fun Showcase(window: MiuixWindowController) {
                         }
                     }
                     entry<Page.Controls>(swipeDismiss = swipe) {
-                        LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding()) {
                             item { Action("Back") { nav.pop() } }
                             buttonSection()
                             switchSection()
@@ -125,7 +130,7 @@ private fun OverlayExamples(effects: Boolean, back: () -> Unit) {
     // Keep the capture outside the lazy items. A scrolling list needs no recorder
     // until a glass surface actually samples it, including the last exit frame.
     val layer = if (effects && owner.needsBackdrop) rememberLayerBackdrop() else null
-    LazyColumn(Modifier.fillMaxSize().captureIfNeeded(layer).background(MiuixTheme.colorScheme.surface)) {
+    LazyColumn(Modifier.fillMaxSize().captureIfNeeded(layer).background(MiuixTheme.colorScheme.surface).imePadding()) {
         item { Action("Back", back) }
         searchBarSection()
         dialogSection(null)

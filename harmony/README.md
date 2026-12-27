@@ -50,12 +50,20 @@ incomplete or ignored suite. Use a development emulator accepting unsigned HAPs.
 On a tall emulator where the gallery heading and window size fit on the same screen,
 add `--check-gallery` to verify the rendered size after launch. This requires
 `uitest dumpLayout -b` and reads only the test bundle's layout.
+Only the test HAP logs `MiuixGC` on a window update or back fallback when a new
+collection is available. Each sample reports the epoch, live Kotlin heap bytes
+(`-1` if unavailable), combined pause time in nanoseconds and stable reference count.
+It does not force GC. Intermediate collections may be missed. For process memory,
+measure PSS separately with `hidumper --mem <pid>`.
 A standalone test executable may link successfully but fail to load the Ark runtime in a shell.
 
 The unsigned HAPs, Maven ZIP and SHA-256 files appear in `build/artifacts`.
 The packaging tool validates the manifest, ArkTS bytecode, ABI of three shared
 libraries, license resources and ZIP CRC. It stages the host under
 `example/build/host`. Edit the template under `example/host`, not the generated copy.
+Each HAP link uses a single-use Gradle daemon and a private temporary directory
+under `build/`. The tool removes that directory on success or failure, including
+any static libraries unpacked by Kotlin/Native.
 
 For profiling, run `python3 tools/hap.py x86_64 --release` or substitute `arm64-v8a`.
 This builds an unsigned optimized gallery with separate staging and output paths.
@@ -90,7 +98,9 @@ or signing task runs in the workflow.
 - Initialize the main dispatcher before creating Compose. Use one
   `HarmonyBackDispatcher` for the window and give Compose the first chance to
   consume back. The host sends one completion through the fallback. Interactive
-  Miuix swipes support progress. System gesture progress depends on the host API.
+  Miuix swipes support progress. This host receives only system back completion.
+  Dispose the dispatcher with its owner. Active gestures are cancelled once and
+  events arriving after disposal are ignored.
 - Provide `LocalHarmonyBrand` and `LocalSystemCornerRadiusPx` from the theme and
   the window's own display. Only use display corners for a window spanning that
   display. Floating windows use their own radius. The host merges window events
@@ -112,7 +122,10 @@ or signing task runs in the workflow.
   [Host.kt](example/src/ohosMain/kotlin/Host.kt) for the UI-thread bridge.
   Keep the three files and the TypeScript declarations in sync. The sample sends
   a reusable 52-byte `ArrayBuffer` with 13 signed 32-bit fields. Native code copies
-  it synchronously. The reusable window adapter still publishes `number[]`.
+  it synchronously into per-host storage. The window adapter still publishes `number[]`.
+  It checks current pixel limits before resizing. In immersive mode, merge the
+  host safe area with system bars and cutouts by edge. Consume scaffold padding
+  before applying IME padding to editable content.
   Attach and detach with the page. Use the reported capabilities before showing
   commands. Requests are asynchronous, and system policy decides the outcome.
   The gallery binds one singleton Ability. Multiple windows require separate
