@@ -83,6 +83,27 @@ python tools/frame_stats.py --pid "$app_pid" drag.trace
 脚本从该进程的触摸按下到抬起之间提取 `NativeWindowFlushBuffer`，计算提交频率和间隔分布。
 这些数据无法直接得出屏幕实际显示帧率、GPU 耗时或功耗。原始 trace 可能含有其他进程的信息，请留在本地。
 
+## 渲染后端与运动采样
+
+默认采用 Skia。可在局部通过 `top.yukonga.miuix.kmp.blur.LocalBackdropMotion`
+传入拖动和回弹状态。[示例](example/src/ohosMain/kotlin/Showcase.kt) 仅在首页材质区域
+读取 `LocalNavTransitionScope.current.isRunning`。满足条件的等轴模糊会在运动时调整采样档位，
+保持设定半径，静止后恢复原档。默认值为 `false`。要求逐像素一致的区域可保持默认值。
+
+以下命令在 `harmony` 目录运行，用于验证可选的 Fusion 后端。
+
+```powershell
+python tools/hap.py x86_64 --fusion
+python tools/hap.py x86_64 --fusion --tests
+python tools/device_tests.py --device <模拟器标识> --fusion --check-gallery
+```
+
+当前 Fusion 依赖缺少 Miuix 使用的原生 SkSL 编译入口。兼容版报告
+`isRuntimeShaderSupported() == false`，示例禁用玻璃和模糊开关。
+自定义着色器调用前要检查该能力。文件名带 `-fusion`，与同类 Skia 包共用应用标识，
+安装时会覆盖设备上的同类包。其他应用如需使用 Fusion，库和宿主均须采用
+`-PrendererBackend=fusion-renderer` 构建并隔离产物仓库。默认 Maven ZIP 面向 Skia。
+
 ## 独立引用
 
 参考 [consumer](consumer) 的 CPF 构建和仓库顺序。该工程仅从 Maven Local 获取

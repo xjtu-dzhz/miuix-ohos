@@ -13,6 +13,7 @@ kotlin {
             check(kolor.isDirectory) { "Run :miuix-ui:adaptKolor before the host tests" }
             kotlin.srcDir(kolor)
             kotlin.srcDir("../miuix-blur/src/commonMain/kotlin")
+            kotlin.exclude("**/LocalBackdropMotion.kt")
             kotlin.srcDir("../miuix-window/src/commonMain/kotlin")
             kotlin.srcDir("../example/src/commonMain/kotlin")
         }

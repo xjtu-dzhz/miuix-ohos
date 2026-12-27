@@ -6,6 +6,9 @@ import re
 import sys
 from zipfile import ZipFile
 
+import glass_patch
+import nav_patch
+
 HARMONY = Path(__file__).resolve().parents[1]
 ROOT = HARMONY.parent
 KOLOR_SHA = "ab1118cf96022aa0f4d4b8be5a3708df04712a1e9a01b15f824ddb9ae753b180"
@@ -21,6 +24,8 @@ def once(text, old, new):
 
 def transform(path, text):
     original = text
+    text = nav_patch.transform(path, text, once)
+    text = glass_patch.transform(path, text, once)
     # CPF compiles metadata with the native frontend. No JVM ABI is produced.
     text = re.sub(r"(?m)^(?:import kotlin\.jvm\.JvmInline|[ \t]*@(?:kotlin\.jvm\.)?JvmInline)\n", "", text)
     if path.endswith("/GroupedCardItems.kt"):
@@ -48,7 +53,23 @@ def transform(path, text):
         text = once(text, "actual fun getRoundedCorner(): Dp = 0.dp",
                     "actual fun getRoundedCorner(): Dp = with(androidx.compose.ui.platform.LocalDensity.current) "
                     "{ LocalSystemCornerRadiusPx.current.coerceAtLeast(0f).toDp() }")
+    if path.endswith("/BackdropEffectScope.kt"):
+        text = once(text, "    var runtimeShaderCache: RuntimeShaderCache = DefaultRuntimeShaderCache()",
+                    "    var movingBackdrop = false\n    var runtimeShaderCache: RuntimeShaderCache = DefaultRuntimeShaderCache()")
+    if path.endswith("/BackdropEffects.kt"):
+        text = once(text, "    val blurScale = quantizedLevelScale(sigma * sigma)",
+                    """    val stationaryScale = quantizedLevelScale(sigma * sigma)
+    val blurScale = if (scope.movingBackdrop && !scope.progressiveRampActive &&
+        scope.renderEffect == null && radiusX == radiusY
+    ) {
+        motionBlurScale(stationaryScale)
+    } else {
+        stationaryScale
+    }""")
     if path.endswith("/DrawBackdropModifier.kt"):
+        text = once(text, "            val cache = currentValueOf(LocalRuntimeShaderCache)",
+                    """            effectScope.movingBackdrop = currentValueOf(LocalBackdropMotion)
+            val cache = currentValueOf(LocalRuntimeShaderCache)""")
         text = once(text, "private var lastPositionInWindow: Offset = Offset.Unspecified",
                     "private val backdropPosition = HarmonyBackdropPosition()")
         text = once(text, """            layoutCoordinates = coordinates

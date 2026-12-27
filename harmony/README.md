@@ -73,6 +73,31 @@ PID and trace to `python3 tools/frame_stats.py --pid <pid> drag.trace`. This mea
 app buffer submissions during the drag. Displayed FPS and device power require separate
 measurements. See the [capture procedure](README.zh-CN.md#比较玻璃与模糊的开销).
 
+## Renderer and motion sampling
+
+Skia remains the default. In a subtree with large, equally blurred axes, you can
+provide `LocalBackdropMotion` from `top.yukonga.miuix.kmp.blur` for the duration
+of a drag and its settling animation. The [gallery](example/src/ohosMain/kotlin/Showcase.kt)
+uses `LocalNavTransitionScope.current.isRunning` inside its home entry.
+The signal changes the sampling level, never the requested radius. It defaults to
+false. The regular scale returns at rest. Leave it off for pixel-critical surfaces.
+
+Run the optional Fusion checks from `harmony`.
+
+```sh
+python3 tools/hap.py x86_64 --fusion
+python3 tools/hap.py x86_64 --fusion --tests
+python3 tools/device_tests.py --device <emulator-id> --fusion --check-gallery
+```
+
+The current Fusion overlay lacks the native SkSL compiler used by Miuix. This
+configuration reports `isRuntimeShaderSupported() == false` and disables the
+gallery's glass and blur switch. Custom shader callers must check the capability.
+The Fusion files have a `-fusion` suffix and share the corresponding Skia bundle
+IDs. Installing one replaces that variant on the device. For a separate app,
+build the libraries and host together with `-PrendererBackend=fusion-renderer`
+and an isolated artifact repository. The normal Maven ZIP targets Skia.
+
 ## Consume the libraries
 
 Use a CPF KMP build with OHOS targets and the same repositories as

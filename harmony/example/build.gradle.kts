@@ -7,6 +7,7 @@ apply(plugin = "org.jetbrains.kotlin.plugin.serialization")
 
 val composeExport = "org.jetbrains.compose.export:export:1.12.0-0.1.0"
 val instrumented = providers.gradleProperty("deviceTests").orNull == "true"
+val fusion = providers.gradleProperty("rendererBackend").orNull == "fusion-renderer"
 val demos = tasks.register<Sync>("officialDemos") {
     from(rootProject.file("../example/shared/src/commonMain/kotlin/component")) {
         include("GlassBottomSheetDemo.kt", "GlassDialogDemo.kt")
@@ -40,6 +41,7 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtensio
         binaries.sharedLib {
             baseName = "kn"
             linkerOpts("-lrawfile.z", "-lGLESv2", "-lohresmgr")
+            if (fusion) linkerOpts("-limage_packer")
             export(composeExport)
             freeCompilerArgs += "-Xbinary=cExportEntryPointsPath=${file("exports.txt").absolutePath}"
             if (instrumented && buildType.name == "DEBUG") {

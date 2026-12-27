@@ -26,12 +26,16 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.LocalBackdropMotion
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.material.GlassCapsule
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.rememberNavController
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -54,7 +58,9 @@ internal fun Showcase(window: MiuixWindowController) {
     val systemDark = isSystemInDarkTheme()
     var dark by rememberSaveable(systemDark) { mutableStateOf(systemDark) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
-    var effects by rememberSaveable { mutableStateOf(true) }
+    val canShade = isRuntimeShaderSupported()
+    var wantsEffects by rememberSaveable { mutableStateOf(true) }
+    val effects = canShade && wantsEffects
     val theme = remember(dark, seed) {
         ThemeController(
             colorSchemeMode = if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
@@ -73,10 +79,13 @@ internal fun Showcase(window: MiuixWindowController) {
         val area by remember(window) { derivedStateOf { window.info.run { if (immersive) safeArea else null } } }
         val system = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val insets = area?.let { system.union(WindowInsets(it.left, it.top, it.right, it.bottom)) } ?: system
-        Scaffold(contentWindowInsets = insets) { padding ->
+        val surface = MiuixTheme.colorScheme.surface
+        val displayEffects = NavDisplayEffects.Default
+        val slide = remember(surface, displayEffects) { showcaseSlide(Page.Home, surface, displayEffects) }
+        Scaffold(contentWindowInsets = insets, containerColor = surface) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (window.info.customCaption) Caption(window)
-                NavDisplay(navController = nav, modifier = Modifier.fillMaxSize()) {
+                NavDisplay(navController = nav, modifier = Modifier.fillMaxSize(), effects = displayEffects) {
                     entry<Page.Home> {
                         LazyColumn(
                             Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(horizontal = 18.dp),
@@ -84,9 +93,20 @@ internal fun Showcase(window: MiuixWindowController) {
                             contentPadding = PaddingValues(vertical = 18.dp),
                         ) {
                             item { Text("Miuix  /  HarmonyOS", style = MiuixTheme.textStyles.title1) }
-                            item { Materials(effects) }
+                            item {
+                                CompositionLocalProvider(LocalBackdropMotion provides LocalNavTransitionScope.current.isRunning) {
+                                    Materials(effects)
+                                }
+                            }
                             item { SwitchPreference(title = "Dark mode", checked = dark, onCheckedChange = { dark = it }) }
-                            item { SwitchPreference(title = "Glass and blur", checked = effects, onCheckedChange = { effects = it }) }
+                            item {
+                                SwitchPreference(
+                                    title = "Glass and blur",
+                                    checked = effects,
+                                    enabled = canShade,
+                                    onCheckedChange = { wantsEffects = it },
+                                )
+                            }
                             item {
                                 val name = listOf("System", "Jade", "Copper")[seed]
                                 Action("Change palette · $name") { seed = (seed + 1) % 3 }
@@ -96,7 +116,7 @@ internal fun Showcase(window: MiuixWindowController) {
                             item { WindowActions(window) }
                         }
                     }
-                    entry<Page.Controls>(swipeDismiss = swipe) {
+                    entry<Page.Controls>(transition = slide, swipeDismiss = swipe) {
                         LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).imePadding()) {
                             item { Action("Back") { nav.pop() } }
                             buttonSection()
@@ -109,7 +129,7 @@ internal fun Showcase(window: MiuixWindowController) {
                             checkboxPreferenceSection()
                         }
                     }
-                    entry<Page.Overlays>(swipeDismiss = swipe) {
+                    entry<Page.Overlays>(transition = slide, swipeDismiss = swipe) {
                         OverlayExamples(effects) { nav.pop() }
                     }
                 }

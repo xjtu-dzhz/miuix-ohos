@@ -13,13 +13,18 @@ BUNDLE = "io.github.jimmywang0417.miuix.tests"
 SUMMARY = re.compile(r"MiuixNativeTests status=(-?\d+) tests=(\d+) ignored=(\d+) suites=(\d+)")
 
 
-def check(log):
+def check(log, fusion=False):
     match = SUMMARY.search(log)
     if not match:
         raise ValueError("No Kotlin/Native test summary from the instrumented process")
     status, count, ignored, suites = map(int, match.groups())
-    if status or ignored or count < 185 or suites < 26 or f"[  PASSED  ] {count} tests." not in log:
+    minimum_tests, minimum_suites = (187, 28) if fusion else (186, 27)
+    if status or ignored or count < minimum_tests or suites < minimum_suites or f"[  PASSED  ] {count} tests." not in log:
         raise ValueError(match.group())
+    if "HarmonyGlassShaderTest.verifiesGlassProgramsOrUnsupportedBackend" not in log:
+        raise ValueError("OHOS glass shader test is missing")
+    if fusion != ("FusionShaderTest.rejectsShadersBeforeEnteringSkiko" in log):
+        raise ValueError("Test HAP renderer does not match the selected backend")
     if "HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice" not in log:
         raise ValueError("OHOS back dispatcher test is missing")
     if "HarmonyBackDispatcherTest.disposalCancelsOnlyTheActiveGestureAndRejectsLateInput" not in log:
@@ -66,11 +71,12 @@ def check_gallery(hdc, pid):
     raise ValueError("Expected the gallery title and nonzero window dimensions on the same screen")
 
 
-def run(device, abi, verify_gallery=False):
+def run(device, abi, verify_gallery=False, fusion=False):
     def hdc(*args):
         return subprocess.check_output(["hdc", "-t", device, *args], encoding="utf-8", errors="replace", timeout=60)
 
-    artifact = ROOT / "build/artifacts" / f"miuix-{abi}-tests-unsigned.hap"
+    suffix = "-fusion" if fusion else ""
+    artifact = ROOT / "build/artifacts" / f"miuix-{abi}{suffix}-tests-unsigned.hap"
     verify(artifact, abi)
     installation = hdc("install", "-r", str(artifact))
     if "install bundle successfully" not in installation:
@@ -88,8 +94,8 @@ def run(device, abi, verify_gallery=False):
                 break
     # Keep the Kotlin test output only. Never collect other applications' logs.
     lines = [line for line in log.splitlines() if "Konan_main" in line]
-    (ROOT / "build/device-tests.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(check(log))
+    (ROOT / f"build/device-tests{suffix}.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(check(log, fusion))
     if verify_gallery:
         check_gallery(hdc, pid)
         print("Gallery opened with nonzero window dimensions")
@@ -99,6 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", required=True, help="Exact hdc target identifier")
     parser.add_argument("--abi", choices=TARGETS, default="x86_64")
+    parser.add_argument("--fusion", action="store_true", help="Verify the Fusion compatibility test HAP")
     parser.add_argument("--check-gallery", action="store_true", help="Also verify the title and window size on a tall screen")
     args = parser.parse_args()
-    run(args.device, args.abi, args.check_gallery)
+    run(args.device, args.abi, args.check_gallery, args.fusion)

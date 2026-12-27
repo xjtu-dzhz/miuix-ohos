@@ -19,7 +19,8 @@ val sources = file("patches.json")
 val patchedPaths = (JsonSlurper().parse(sources) as Map<*, *>).keys.map { repo.resolve(it as String) }.toSet()
 
 val checkSources = tasks.register<Exec>("checkSources") {
-    inputs.files(sources, file("tools/adapt.py"), repo.resolve("gradle/libs.versions.toml"))
+    inputs.files(sources, file("tools/adapt.py"), fileTree("tools") { include("*_patch.py") },
+        repo.resolve("gradle/libs.versions.toml"))
     inputs.files(patchedPaths)
     outputs.dir(overlay)
     commandLine(python.get(), "tools/adapt.py", "sources", overlay.get().asFile)

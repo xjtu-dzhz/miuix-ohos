@@ -55,6 +55,19 @@ class SourceTests(unittest.TestCase):
             self.assertIn("val overlap = EFFECT_TILE_OVERLAP_PX", tiles)
             self.assertIn("clipRect(bounds.left, bounds.top, right, bottom)", tiles)
 
+    def test_motion_is_observed_and_does_not_override_custom_filters(self):
+        with TemporaryDirectory() as tmp:
+            adapt.sources(Path(tmp))
+            draw = next(Path(tmp).rglob("DrawBackdropModifier.kt")).read_text(encoding="utf-8")
+            observe = draw[draw.index("private fun observeEffects"):draw.index("private var lifecycle: Lifecycle?")]
+            self.assertLess(observe.index("observeReads {"), observe.index("currentValueOf(LocalBackdropMotion)"))
+            self.assertLess(observe.index("effectScope.movingBackdrop ="), observe.index("updateEffects()"))
+            effects = next(Path(tmp).rglob("BackdropEffects.kt")).read_text(encoding="utf-8")
+            self.assertIn("scope.movingBackdrop && !scope.progressiveRampActive", effects)
+            self.assertIn("scope.renderEffect == null && radiusX == radiusY", effects)
+            self.assertEqual(1, effects.count("motionBlurScale(stationaryScale)"))
+            self.assertLess(effects.index("motionBlurScale("), effects.index("val kernelPadding = kernelReach * scale"))
+
     def test_changed_or_deleted_source_is_rejected(self):
         locks = json.loads((adapt.HARMONY / "patches.json").read_text())
         with TemporaryDirectory() as tmp:
@@ -80,10 +93,20 @@ class SourceTests(unittest.TestCase):
               "HarmonyBackDispatcherTest.disposalCancelsOnlyTheActiveGestureAndRejectsLateInput\n"
               "WindowMetricsTest.handlesUnmeasuredAndResizedSurfaces\n"
               "HarmonyGravitySourceTest.sharesOneSubscriptionAndClearsStaleSamples\n"
-              "[  PASSED  ] 185 tests.\nMiuixNativeTests status=0 tests=185 ignored=0 suites=26")
+              "HarmonyGlassShaderTest.verifiesGlassProgramsOrUnsupportedBackend\n"
+              "[  PASSED  ] 186 tests.\nMiuixNativeTests status=0 tests=186 ignored=0 suites=27")
         self.assertIn("status=0", device_tests.check(ok))
+        fusion = "FusionShaderTest.rejectsShadersBeforeEnteringSkiko\n" + ok.replace("186", "187").replace("27", "28")
+        self.assertIn("status=0", device_tests.check(fusion, fusion=True))
+        with self.assertRaises(ValueError):
+            device_tests.check(ok, fusion=True)
+        with self.assertRaises(ValueError):
+            device_tests.check(fusion)
+        with self.assertRaises(ValueError):
+            device_tests.check(fusion.replace("187", "186"), fusion=True)
         for partial in ("", ok.replace("status=0", "status=1"), ok.replace("ignored=0", "ignored=1"),
-                        ok.replace("185", "184"), ok.replace("26", "25"), ok.replace("disposalCancels", "Other"),
+                        ok.replace("186", "185"), ok.replace("27", "26"), ok.replace("disposalCancels", "Other"),
+                        ok.replace("HarmonyGlassShaderTest", "Other"),
                         ok.replace("HarmonyGravitySourceTest", "Other"), ok.replace("HarmonyBackDispatcherTest", "Other"),
                         ok.replace("WindowMetricsTest", "Other")):
             with self.assertRaises(ValueError):

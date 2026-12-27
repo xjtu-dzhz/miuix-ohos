@@ -56,7 +56,7 @@ def run_link(args):
         subprocess.run([*args, "--no-daemon", f"-Djava.io.tmpdir={scratch}"], cwd=ROOT, check=True)
 
 
-def build(abi, tests=False, release=False):
+def build(abi, tests=False, release=False, fusion=False):
     if tests and release:
         raise ValueError("The native test runner requires a debug build")
     target, _ = TARGETS[abi]
@@ -65,11 +65,15 @@ def build(abi, tests=False, release=False):
     args = [str(wrapper), f":example:link{mode.title()}Shared{target[0].upper() + target[1:]}"]
     if tests:
         args.append("-PdeviceTests=true")
+    if fusion:
+        args.append("-PrendererBackend=fusion-renderer")
     if os.environ.get("CPF_KOTLIN_NATIVE_HOME"):
         args.append("-Pkotlin.native.home=" + os.environ["CPF_KOTLIN_NATIVE_HOME"])
     run_link([*args, "-Ppython=" + os.sys.executable])
     suffix = "-tests" if tests else "-release" if release else ""
-    stage = EXAMPLE / "build" / "host" / (target + suffix.lstrip("-").title())
+    if fusion:
+        suffix = "-fusion" + suffix
+    stage = EXAMPLE / "build" / "host" / (target + suffix.title().replace("-", ""))
     if stage.exists():
         if stage.is_symlink() or stage.resolve() != stage:
             raise ValueError(stage)
@@ -120,8 +124,9 @@ def build(abi, tests=False, release=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("abi", choices=list(TARGETS), default="arm64-v8a", nargs="?")
+    parser.add_argument("--fusion", action="store_true", help="Build the Fusion compatibility gallery without SkSL")
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--tests", action="store_true", help="Build a separate HAP running the Kotlin/Native suites")
     variant.add_argument("--release", action="store_true", help="Optimize the unsigned gallery for performance testing")
     options = parser.parse_args()
-    build(options.abi, options.tests, options.release)
+    build(options.abi, options.tests, options.release, options.fusion)
