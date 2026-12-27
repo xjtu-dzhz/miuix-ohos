@@ -19,3 +19,4 @@ rootProject.name = "miuix-harmony"
 include(":miuix-core", ":miuix-material", ":miuix-squircle", ":miuix-icons-symbol")
 include(":miuix-ui", ":miuix-preference", ":miuix-blur", ":miuix-glass", ":miuix-nav")
 include(":miuix-window")
+include(":example")

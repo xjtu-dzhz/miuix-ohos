@@ -1,0 +1,163 @@
+// Copyright 2026, compose-miuix-ui contributors
+// SPDX-License-Identifier: Apache-2.0
+
+package sample
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import component.*
+import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.material.GlassCapsule
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.rememberNavController
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.window.MiuixWindowController
+import top.yukonga.miuix.kmp.window.WindowAction
+
+@Serializable
+private sealed interface Page : NavKey {
+    @Serializable data object Home : Page
+    @Serializable data object Controls : Page
+    @Serializable data object Overlays : Page
+}
+
+@Composable
+internal fun Showcase(window: MiuixWindowController) {
+    val systemDark = isSystemInDarkTheme()
+    var dark by rememberSaveable(systemDark) { mutableStateOf(systemDark) }
+    var seed by rememberSaveable { mutableIntStateOf(0) }
+    var effects by rememberSaveable { mutableStateOf(true) }
+    val theme = remember(dark, seed) {
+        ThemeController(
+            colorSchemeMode = if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
+            keyColor = listOf(Color(0xff5066dc), Color(0xff00886b), Color(0xffb44b29))[seed],
+        )
+    }
+    val nav = rememberNavController<Page>(Page.Home)
+    MiuixTheme(controller = theme) {
+        Scaffold { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                if (window.info.customCaption) Caption(window)
+                NavDisplay(navController = nav, modifier = Modifier.fillMaxSize()) {
+                    entry<Page.Home> {
+                        LazyColumn(
+                            Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 18.dp),
+                        ) {
+                            item { Text("Miuix  /  HarmonyOS", style = MiuixTheme.textStyles.title1) }
+                            item { Materials(effects) }
+                            item { SwitchPreference(title = "Dark mode", checked = dark, onCheckedChange = { dark = it }) }
+                            item { SwitchPreference(title = "Glass and blur", checked = effects, onCheckedChange = { effects = it }) }
+                            item { Action("Change palette") { seed = (seed + 1) % 3 } }
+                            item { Action("Controls and preferences") { nav.push(Page.Controls) } }
+                            item { Action("Search and overlays") { nav.push(Page.Overlays) } }
+                            item { WindowActions(window) }
+                        }
+                    }
+                    entry<Page.Controls> {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            item { Action("Back") { nav.pop() } }
+                            buttonSection()
+                            switchSection()
+                            sliderSection()
+                            textFieldSection()
+                            checkboxSection()
+                            radioButtonSection()
+                            switchPreferenceSection()
+                            checkboxPreferenceSection()
+                        }
+                    }
+                    entry<Page.Overlays> {
+                        val layer = rememberLayerBackdrop()
+                        LazyColumn(Modifier.fillMaxSize().layerBackdrop(layer)) {
+                            item { Action("Back") { nav.pop() } }
+                            searchBarSection()
+                            dialogSection(if (effects) layer else null)
+                            dropdownPopupSection()
+                            bottomSheetSection(if (effects) layer else null)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Action(label: String, click: () -> Unit) {
+    TextButton(text = label, onClick = click, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun Materials(enabled: Boolean) {
+    val layer = rememberLayerBackdrop()
+    val colors = MiuixTheme.colorScheme
+    Box(Modifier.fillMaxWidth().height(144.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().layerBackdrop(layer).background(
+            Brush.linearGradient(listOf(colors.primary, colors.surface, colors.primary)),
+        ))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.glass(layer, GlassCapsule, enabled = enabled).padding(24.dp)) { Text("Glass") }
+            Box(Modifier.textureBlur(layer, CircleShape, enabled = enabled).padding(24.dp)) { Text("Blur") }
+        }
+    }
+}
+
+@Composable
+private fun Caption(window: MiuixWindowController) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Miuix",
+            modifier = Modifier.weight(1f).pointerInput(window) {
+                detectDragGestures(onDragStart = { window.request(WindowAction.Move) }) { change, _ -> change.consume() }
+            }.padding(12.dp),
+        )
+        for ((action, label) in listOf(WindowAction.Minimize to "−", WindowAction.Maximize to "□",
+            WindowAction.Restore to "❐", WindowAction.Close to "×")) {
+            if (window.info.supports(action)) {
+                TextButton(text = label, onClick = { window.request(action) }, minWidth = 40.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowActions(window: MiuixWindowController) {
+    val state = window.info
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${state.mode} · ${state.widthPx} × ${state.heightPx} px · ${if (state.focused) "Focused" else "Inactive"}")
+        if (state.supports(WindowAction.FullScreen) || state.supports(WindowAction.ExitFullScreen)) {
+            Action(if (state.immersive) "Exit full screen" else "Full screen") { window.toggleFullScreen() }
+        }
+        if (state.supports(WindowAction.Resize)) {
+            Action("Resize to 1024 × 768 px") { window.resize(1024, 768) }
+        }
+        if (state.supports(WindowAction.SetCornerRadius)) {
+            Action("Round window corners") { window.request(WindowAction.SetCornerRadius, 18) }
+        }
+    }
+}

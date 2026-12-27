@@ -84,7 +84,8 @@ export class MiuixWindow {
   private update(): void {
     if (!this.active) return
     const w = this.win
-    const rect = w.getWindowProperties().windowRect
+    let rect: window.Rect
+    try { rect = w.getWindowProperties().windowRect } catch (_) { return }
     try { this.mode = w.getWindowStatus() } catch (_) { this.mode = window.WindowStatusType.UNDEFINED }
     const floating = this.mode === window.WindowStatusType.FLOATING
     const maximized = this.mode === window.WindowStatusType.MAXIMIZE
@@ -148,7 +149,10 @@ export class MiuixWindow {
               await w.setWindowSystemBarEnable(enter ? [] : ['status', 'navigation'])
             } catch (e) {
               await w.setWindowLayoutFullScreen(!enter)
-              throw e
+              const error = e as BusinessError
+              if (error.code === 801 || error.code === 201) this.unavailable |= 1 << code
+              console.warn('Cannot change system bars', error.code)
+              return
             }
           }
           this.immersive = enter

@@ -21,6 +21,13 @@ def once(text, old, new):
 
 def transform(path, text):
     original = text
+    # CPF compiles metadata with the native frontend. No JVM ABI is produced.
+    text = re.sub(r"(?m)^(?:import kotlin\.jvm\.JvmInline|[ \t]*@(?:kotlin\.jvm\.)?JvmInline)\n", "", text)
+    if path.endswith("/GroupedCardItems.kt"):
+        text = once(text, "content = segment,", "content = { segment() },")
+    if path.endswith("/TextFieldSection.kt"):
+        text = once(text, "import androidx.compose.foundation.text.input.maxLengthReject",
+                    "import androidx.compose.foundation.text.input.maxLength as maxLengthReject")
     if "import kotlin.math.TAU\n" in text:
         text = once(text, "import kotlin.math.TAU\n", "")
         text = re.sub(r"\bTAU\b", "(2.0 * kotlin.math.PI)", text)
@@ -80,6 +87,7 @@ def kolor(out, jar):
                 continue
             name = Path(path).stem
             text = archive.read(path).decode()
+            text = re.sub(r"(?m)^(?:import kotlin\.jvm\.|[ \t]*@)Jvm(?:Static|Overloads)\n", "", text)
             if "\n@Poko\n" in text:
                 converted.add(name)
                 modifier = "@ConsistentCopyVisibility " if name in {"Cam16", "ViewingConditions"} else ""

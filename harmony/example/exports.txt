@@ -1,0 +1,3 @@
+function sample.*
+function androidx.compose.export.ui.arkui.*
+function org.jetbrains.compose.ohos.generated.*

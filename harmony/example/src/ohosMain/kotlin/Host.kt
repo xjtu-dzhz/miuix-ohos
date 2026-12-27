@@ -1,0 +1,67 @@
+// Copyright 2026, compose-miuix-ui contributors
+// SPDX-License-Identifier: Apache-2.0
+
+@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class, kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package sample
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.window.ComposeArkUIViewController
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import kotlinx.cinterop.CFunction
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.get
+import kotlinx.cinterop.invoke
+import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
+import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
+import top.yukonga.miuix.kmp.material.sensor.GravitySample
+import top.yukonga.miuix.kmp.material.sensor.LocalDeviceGravity
+import top.yukonga.miuix.kmp.nav.gesture.HarmonyBackDispatcher
+import top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx
+import top.yukonga.miuix.kmp.window.HarmonyWindowState
+
+// The sample uses a singleton Ability. The N-API module calls these functions on its UI thread.
+private class Host(send: CPointer<CFunction<(Int, Int, Int) -> Unit>>) {
+    val back = HarmonyBackDispatcher()
+    val window = HarmonyWindowState { action, x, y -> send(action.code, x, y) }
+    val gravity = mutableStateOf<GravitySample?>(null)
+}
+
+private var active: Host? = null
+
+@CName("MiuixCreate")
+fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>): napi_value {
+    val host = Host(send)
+    active = host
+    return ComposeArkUIViewController(env) {
+        DisposableEffect(host) {
+            onDispose {
+                if (active === host) active = null
+                host.back.dispose()
+            }
+        }
+        CompositionLocalProvider(
+            LocalNavigationEventDispatcherOwner provides host.back,
+            LocalDeviceGravity provides host.gravity,
+            LocalSystemCornerRadiusPx provides host.window.info.cornerRadiusPx,
+        ) {
+            Showcase(host.window.controller)
+        }
+    }
+}
+
+@CName("MiuixWindowUpdate")
+fun windowUpdate(values: CPointer<IntVar>?) {
+    if (values != null) active?.window?.update(IntArray(13) { values[it] })
+}
+
+@CName("MiuixGravity")
+fun gravity(x: Float, y: Float, z: Float) {
+    active?.gravity?.value = if (x == 0f && y == 0f && z == 0f) null else GravitySample(x, y, z)
+}
+
+@CName("MiuixBack")
+fun back(): Int = runCatching { if (active?.back?.complete() == true) 1 else 0 }.getOrDefault(0)
