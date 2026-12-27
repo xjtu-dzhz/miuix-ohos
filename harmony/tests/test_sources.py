@@ -1,0 +1,47 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import adapt
+
+
+class SourceTests(unittest.TestCase):
+    def test_manifest_covers_all_compatibility_imports(self):
+        locks = json.loads((adapt.HARMONY / "patches.json").read_text())
+        for source in adapt.ROOT.glob("miuix-*/src/commonMain/kotlin/**/*.kt"):
+            data = source.read_text(encoding="utf-8")
+            if any(key in data for key in (adapt.STATE, adapt.CAPTURE, "import kotlin.math.TAU")):
+                self.assertIn(source.relative_to(adapt.ROOT).as_posix(), locks)
+
+    def test_sources_and_labels(self):
+        with TemporaryDirectory() as tmp:
+            adapt.sources(Path(tmp))
+            text = "\n".join(p.read_text(encoding="utf-8") for p in Path(tmp).rglob("*.kt"))
+            self.assertIn("derivedStateOf as computedStateOf", text)
+            self.assertIn("AnimatedVisibility as CapturedAnimatedVisibility", text)
+            self.assertNotIn("localClipBounds", text)
+            self.assertNotIn("import kotlin.math.TAU", text)
+            self.assertIn("LocalSystemCornerRadiusPx.current", text)
+
+    def test_changed_or_deleted_source_is_rejected(self):
+        locks = json.loads((adapt.HARMONY / "patches.json").read_text())
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = "gradle/libs.versions.toml"
+            adapt.write(root, catalog, (adapt.ROOT / catalog).read_text())
+            path = next(iter(locks))
+            manifest = root / "test.json"
+            manifest.write_text(json.dumps({path: locks[path]}))
+            with self.assertRaises(FileNotFoundError):
+                adapt.sources(root / "out", root, manifest)
+            adapt.write(root, path, (adapt.ROOT / path).read_text(encoding="utf-8") + "// drift")
+            with self.assertRaisesRegex(ValueError, "Upstream source changed"):
+                adapt.sources(root / "out", root, manifest)
+
+    def test_wrong_archive_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, "Unexpected material"):
+                adapt.kolor(Path(tmp), Path(__file__))

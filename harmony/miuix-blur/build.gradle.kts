@@ -11,4 +11,3 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtensio
         rootProject.file("../miuix-blur/src/darwinMain/kotlin"),
     )
 }
-

@@ -15,4 +15,3 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtensio
         rootProject.file("../miuix-glass/src/desktopMain/kotlin"),
     )
 }
-
