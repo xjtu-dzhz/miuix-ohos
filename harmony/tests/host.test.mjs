@@ -16,7 +16,7 @@ const page = source('example/host/entry/src/main/ets/pages/Index.ets')
   .replace(/^  build\(\) \{[\s\S]*$/m, '}')
 const program = stripTypeScriptTypes(bridge + '\n' + page + '\nnew Index()')
 
-function harness() {
+function harness({ shown = true, unavailable = [], api = 24, hasSensors = true, motors = 1 } = {}) {
   const callbacks = new Map()
   const snapshots = [], samples = [], subscriptions = [], colors = []
   const rect = { left: 0, top: 0, width: 1080, height: 2400 }
@@ -24,22 +24,32 @@ function harness() {
   const status = { FULL_SCREEN: 1, FLOATING: 4, MAXIMIZE: 2 }
   const state = { focused: true, reads: 0, mode: status.FULL_SCREEN, displayId: 2, bottom: 0 }
   const events = {
-    on(name, fn) { assert.ok(!callbacks.has(name)); callbacks.set(name, fn) },
+    on(name, fn) {
+      if (unavailable.includes(name)) throw Error('unsupported')
+      assert.ok(!callbacks.has(name))
+      callbacks.set(name, fn)
+    },
     off(name, fn) { assert.equal(callbacks.get(name), fn); callbacks.delete(name) },
   }
   const win = {
     ...events,
-    getWindowProperties() { state.reads++; return { displayId: state.displayId, windowRect: rect } },
+    getWindowProperties() {
+      state.reads++
+      if (state.failRead) throw Error('window temporarily unavailable')
+      return { displayId: state.displayId, windowRect: rect }
+    },
     getWindowStatus: () => state.mode,
     isInFreeWindowMode: () => false,
     isFocused: () => state.focused,
+    isWindowShowing: () => shown,
     getWindowCornerRadius: () => 8,
     getWindowAvoidArea: () => ({
       leftRect: { width: 0 }, rightRect: { width: 0 }, topRect: { height: 0 }, bottomRect: { height: state.bottom },
     }),
   }
   const window = {
-    WindowStatusType: status, AvoidAreaType: {}, getLastWindow: async () => win,
+    WindowStatusType: status, getLastWindow: async () => win,
+    AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_CUTOUT: 1, TYPE_SYSTEM_GESTURE: 2, TYPE_KEYBOARD: 3, TYPE_NAVIGATION_INDICATOR: 4 },
   }
   const display = {
     ...events, getDefaultDisplaySync: () => ({ ...panel, densityPixels: 1, getRoundedCorner: () => [{ radius: 0 }] }),
@@ -51,12 +61,28 @@ function harness() {
     off(id, fn) { assert.equal(subscriptions.at(-1), fn); state.stops = (state.stops ?? 0) + 1 },
   }
   const native = {
-    create(fn) { state.send = fn; return { onPageShow() {}, onPageHide() {} } },
-    release() {}, update: values => snapshots.push(Array.from(values)),
+    create(fn, haptics) { state.send = fn; state.haptics = haptics; return { onPageShow() {}, onPageHide() {} } },
+    release() {},
+    update(buffer) {
+      assert.equal(Object.prototype.toString.call(buffer), '[object ArrayBuffer]')
+      const values = new Int32Array(buffer)
+      assert.equal(values.length, 13)
+      if (state.buffer) assert.equal(buffer, state.buffer)
+      state.buffer = buffer
+      snapshots.push(Array.from(values))
+    },
     tilt: (...args) => samples.push(args), brand: color => colors.push(color),
   }
   const page = runInNewContext(program, {
-    window, display, sensor, native, deviceInfo: { sdkApiVersion: 24 },
+    window, display, sensor, native, deviceInfo: { sdkApiVersion: api },
+    canIUse: name => name === 'SystemCapability.Sensors.MiscDevice' && hasSensors,
+    vibrator: {
+      getVibratorInfoSync() {
+        state.probes = (state.probes ?? 0) + 1
+        if (motors === null) throw Error('unavailable')
+        return Array(motors)
+      },
+    },
     ColorMetrics: { resourceColor: color => color }, $r: () => ({ alpha: 0 }),
   })
   page.getUIContext = () => ({ getHostContext: () => ({}) })
@@ -76,10 +102,11 @@ test('a burst reads one fresh snapshot and unchanged values never cross the brid
   rect.width = 700
   callbacks.get('windowSizeChange')()
   state.bottom = 42
-  callbacks.get('avoidAreaChange')()
+  callbacks.get('avoidAreaChange')({ type: 4 })
   await nextTurn()
   assert.equal(snapshots.length, 2)
   assert.equal(snapshots[1][1], 700)
+  assert.equal(snapshots[0][1], 1080)
   assert.equal(snapshots[1][10], 42)
   assert.equal(snapshots[1][11], 0)
   callbacks.get('windowEvent')()
@@ -87,6 +114,102 @@ test('a burst reads one fresh snapshot and unchanged values never cross the brid
   await nextTurn()
   assert.equal(callbacks.size, 0)
   assert.equal(state.reads, 3)
+})
+
+test('haptics skip known missing hardware and keep the platform fallback when unknown', () => {
+  const missing = harness({ motors: 0 })
+  missing.page.onPageHide()
+  missing.page.onPageShow()
+  assert.equal(missing.state.haptics, false)
+  assert.equal(missing.state.probes, 1)
+  const old = harness({ api: 17, motors: 0 })
+  assert.equal(old.state.haptics, true)
+  assert.equal(old.state.probes, undefined)
+  assert.equal(harness({ hasSensors: false }).state.haptics, false)
+  assert.equal(harness({ motors: 1 }).state.haptics, true)
+  assert.equal(harness({ motors: null }).state.haptics, true)
+})
+
+test('IME, gesture and unrelated display events do not query window metrics', async () => {
+  const { callbacks, snapshots, state } = harness()
+  await nextTurn()
+  for (let i = 0; i < 100; i++) {
+    callbacks.get('avoidAreaChange')({ type: i % 2 ? 2 : 3 })
+    callbacks.get('change')(9)
+    await Promise.resolve()
+  }
+  assert.equal(state.reads, 1)
+  state.bottom = 45
+  callbacks.get('avoidAreaChange')({ type: 0 })
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[10], 45)
+  state.displayId = 9
+  callbacks.get('displayIdChange')(9)
+  await nextTurn()
+  callbacks.get('change')(2)
+  await nextTurn()
+  assert.equal(state.reads, 3)
+  callbacks.get('change')(9)
+  await nextTurn()
+  assert.equal(state.reads, 4)
+})
+
+test('missing native listeners keep conservative display and page fallbacks', async () => {
+  const { state, callbacks, subscriptions, page } = harness({
+    unavailable: ['displayIdChange', 'windowVisibilityChange'],
+  })
+  await nextTurn()
+  callbacks.get('change')(9)
+  await nextTurn()
+  assert.equal(state.reads, 2)
+  state.send(0, 1, 0)
+  assert.equal(subscriptions.length, 1)
+  page.onPageHide()
+  assert.equal(state.stops, 1)
+  page.aboutToDisappear()
+  assert.equal(callbacks.size, 0)
+})
+
+test('a failed read during a display move does not block the next screen update', async () => {
+  const { callbacks, state, rect, snapshots } = harness()
+  await nextTurn()
+  state.displayId = 9
+  rect.width = 890
+  state.failRead = true
+  callbacks.get('displayIdChange')(9)
+  await nextTurn()
+  assert.equal(snapshots.length, 1)
+  state.failRead = false
+  callbacks.get('change')(9)
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[1], 890)
+  callbacks.get('change')(2)
+  await nextTurn()
+  assert.equal(state.reads, 3)
+})
+
+test('window visibility gates sampling and deduplication resets per subscription', async () => {
+  const { page, state, callbacks, subscriptions, samples } = harness({ shown: false })
+  await nextTurn()
+  state.send(0, 1, 0)
+  assert.equal(subscriptions.length, 0)
+  const visibility = callbacks.get('windowVisibilityChange')
+  visibility(true)
+  const event = { x: 1, y: 2, z: 3 }
+  for (let i = 0; i < 100; i++) subscriptions[0](event)
+  assert.deepEqual(samples, [[-1, -2, -3]])
+  event.z = 4
+  subscriptions[0](event)
+  visibility(false)
+  subscriptions[0]({ x: 9, y: 9, z: 9 })
+  visibility(true)
+  subscriptions[1](event)
+  page.aboutToDisappear()
+  visibility(true)
+  assert.equal(subscriptions.length, 2)
+  assert.equal(state.stops, 2)
+  assert.equal(callbacks.size, 0)
+  assert.deepEqual(samples, [[-1, -2, -3], [-1, -2, -4], [0, 0, 0], [-1, -2, -4], [0, 0, 0]])
 })
 
 test('corners use the owning display, including density changes and display removal', async () => {

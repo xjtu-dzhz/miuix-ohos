@@ -4,6 +4,7 @@
 #include "libkn_api.h"
 #include <napi/native_api.h>
 #include <cstdint>
+#include <cstring>
 
 namespace {
 // UI-thread only. Do not send napi_env or temporary napi_values to workers.
@@ -34,18 +35,20 @@ void command(int32_t action, int32_t x, int32_t y) {
 }
 
 napi_value create(napi_env env, napi_callback_info info) {
-    size_t count = 1;
-    napi_value callback;
+    size_t count = 2;
+    napi_value args[2];
+    bool haptics;
     napi_valuetype type;
     clear(env);
-    if (napi_get_cb_info(env, info, &count, &callback, nullptr, nullptr) != napi_ok ||
-        count != 1 || napi_typeof(env, callback, &type) != napi_ok || type != napi_function ||
-        napi_create_reference(env, callback, 1, &listener) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "Expected a window command handler");
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok ||
+        count != 2 || napi_typeof(env, args[0], &type) != napi_ok || type != napi_function ||
+        napi_get_value_bool(env, args[1], &haptics) != napi_ok ||
+        napi_create_reference(env, args[0], 1, &listener) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Expected a window command handler and haptics flag");
         return nullptr;
     }
     owner = env;
-    auto controller = static_cast<napi_value>(MiuixCreate(env, reinterpret_cast<void*>(&command)));
+    auto controller = static_cast<napi_value>(MiuixCreate(env, reinterpret_cast<void*>(&command), haptics ? 1 : 0));
 #ifdef MIUIX_TESTS
     MiuixRunTests();
 #endif
@@ -54,15 +57,18 @@ napi_value create(napi_env env, napi_callback_info info) {
 
 napi_value update(napi_env env, napi_callback_info info) {
     size_t count = 1;
-    napi_value array, value;
-    uint32_t length;
+    napi_value buffer;
+    size_t bytes;
+    void* data = nullptr;
     int32_t values[13];
-    if (napi_get_cb_info(env, info, &count, &array, nullptr, nullptr) != napi_ok ||
-        count != 1 || napi_get_array_length(env, array, &length) != napi_ok || length != 13) return nullptr;
-    for (uint32_t i = 0; i < length; i++) {
-        if (napi_get_element(env, array, i, &value) != napi_ok ||
-            napi_get_value_int32(env, value, &values[i]) != napi_ok) return nullptr;
+    if (napi_get_cb_info(env, info, &count, &buffer, nullptr, nullptr) != napi_ok ||
+        count != 1 || napi_get_arraybuffer_info(env, buffer, &data, &bytes) != napi_ok ||
+        bytes != sizeof(values) || !data) {
+        napi_throw_type_error(env, nullptr, "Expected 13 int32 window fields");
+        return nullptr;
     }
+    // Copy before calling Kotlin. The VM owns the reusable buffer.
+    std::memcpy(values, data, sizeof(values));
     MiuixWindowUpdate(values);
     return nullptr;
 }

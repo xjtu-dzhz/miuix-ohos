@@ -62,3 +62,13 @@ class SourceTests(unittest.TestCase):
                         ok.replace("WindowMetricsTest", "Other")):
             with self.assertRaises(ValueError):
                 device_tests.check(partial)
+
+    def test_gallery_requires_visible_title_and_measured_window(self):
+        def label(text, visible="true"):
+            return {"attributes": {"text": text, "visible": visible}}
+        title = label("Miuix  /  HarmonyOS")
+        size = "FullScreen · 1280 × 2832 px · Focused"
+        self.assertTrue(device_tests.gallery_ready({"children": [title, {"children": [label(size)]}]}))
+        for items in ([title], [label(size)], [title, label(size, "false")],
+                      [title, label("Unknown · 0 × 0 px · Inactive")], [title, label(size.replace("1280", "0"))]):
+            self.assertFalse(device_tests.gallery_ready({"children": items}))

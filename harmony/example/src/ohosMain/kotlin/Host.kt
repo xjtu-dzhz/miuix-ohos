@@ -13,6 +13,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.window.ComposeArkUIViewController
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlinx.cinterop.CFunction
@@ -44,8 +47,12 @@ private class Host(send: CPointer<CFunction<(Int, Int, Int) -> Unit>>) {
 
 private var active: Host? = null
 
+private object SilentHaptics : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
+
 @CName("MiuixCreate")
-fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>): napi_value {
+fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>, haptics: Int): napi_value {
     // The very first onPageShow launches on the OHOS main dispatcher.
     initMainHandler(env)
     val host = Host(send)
@@ -59,6 +66,7 @@ fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>): n
         }
         CompositionLocalProvider(
             LocalNavigationEventDispatcherOwner provides host.back,
+            LocalHapticFeedback provides if (haptics != 0) LocalHapticFeedback.current else SilentHaptics,
             LocalDeviceGravity provides host.gravity,
             LocalHarmonyBrand provides host.brand.value,
             LocalSystemCornerRadiusPx provides host.window.info.cornerRadiusPx,

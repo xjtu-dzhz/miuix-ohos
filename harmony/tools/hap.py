@@ -27,6 +27,9 @@ def verify(hap, abi):
             raise ValueError("Missing third-party notices")
         if "module.json" not in names or "ets/modules.abc" not in names:
             raise ValueError("Missing ArkTS code or manifest")
+        permissions = json.loads(archive.read("module.json"))["module"].get("requestPermissions", [])
+        if not any(item.get("name") == "ohos.permission.VIBRATE" for item in permissions):
+            raise ValueError("Gallery haptics permission is missing")
         for library in ("libentry.so", "libkn.so", "libskikobridge.so"):
             name = f"libs/{abi}/{library}"
             with archive.open(name) as binary:

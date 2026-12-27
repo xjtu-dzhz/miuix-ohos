@@ -47,6 +47,9 @@ as the gallery and a separate bundle ID ending in `.tests`. It runs the actual K
 suites under ArkUI with the main dispatcher installed. The verifier installs only
 that test bundle on the specified target, reads its PID's log, and rejects a failing,
 incomplete or ignored suite. Use a development emulator accepting unsigned HAPs.
+On a tall emulator where the gallery heading and window size fit on the same screen,
+add `--check-gallery` to verify the rendered size after launch. This requires
+`uitest dumpLayout -b` and reads only the test bundle's layout.
 A standalone test executable may link successfully but fail to load the Ark runtime in a shell.
 
 The unsigned HAPs, Maven ZIP and SHA-256 files appear in `build/artifacts`.
@@ -95,13 +98,21 @@ or signing task runs in the workflow.
 - `LocalDeviceGravity` accepts an existing `State<GravitySample?>` or one
   `HarmonyGravitySource` per host. Its callback tells the host when the first
   `rememberDeviceTilt` reader arrives or the last leaves. The gallery uses
-  command 0 for this signal. Subscribe only while visible, focused and requested.
+  command 0 for this signal. Subscribe only while requested, focused and visible
+  at both the page and window level. Filter identical samples within a subscription.
   Send `update(null)` on suspension. Missing sensors keep the light neutral.
+- The gallery declares `ohos.permission.VIBRATE` for CPF's existing haptic feedback.
+  It checks the system capability and, on API 19+, the vibrator list once per
+  controller. A device with no motor gets silent feedback. If detection fails,
+  Compose retains its default handler. The libraries request no permission.
 - `miuix-window` exposes `HarmonyWindowState` and `MiuixWindowController`.
   Copy `ohosMain/ets/MiuixWindow.ets` from the source JAR into the host. Follow
   [Index.ets](example/host/entry/src/main/ets/pages/Index.ets),
   [entry.cpp](example/host/entry/src/main/cpp/entry.cpp) and
   [Host.kt](example/src/ohosMain/kotlin/Host.kt) for the UI-thread bridge.
+  Keep the three files and the TypeScript declarations in sync. The sample sends
+  a reusable 52-byte `ArrayBuffer` with 13 signed 32-bit fields. Native code copies
+  it synchronously. The reusable window adapter still publishes `number[]`.
   Attach and detach with the page. Use the reported capabilities before showing
   commands. Requests are asynchronous, and system policy decides the outcome.
   The gallery binds one singleton Ability. Multiple windows require separate

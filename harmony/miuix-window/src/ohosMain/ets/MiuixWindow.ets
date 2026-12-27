@@ -20,6 +20,8 @@ export class MiuixWindow {
   private lastSnapshot: number[] = []
   private revision: number = 0
   private scheduled: boolean = false
+  private tracksDisplay: boolean = false
+  private displayId?: number
   private mode: window.WindowStatusType = window.WindowStatusType.UNDEFINED
 
   constructor(win: window.Window, context: common.UIAbilityContext, publish: (snapshot: number[]) => void) {
@@ -41,6 +43,17 @@ export class MiuixWindow {
   }
   private modeChanged = (): void => {
     this.unavailable = 0
+    this.changed()
+  }
+  private displayChanged = (id: number): void => {
+    // Without a reliable move notification the last display ID may be stale.
+    if (this.tracksDisplay && this.displayId !== undefined && id !== this.displayId) return
+    this.changed()
+  }
+  private insetsChanged = (event: window.AvoidAreaOptions): void => {
+    // Compose handles the IME. Only the system, cutout and navigation areas feed this snapshot.
+    if (event.type === window.AvoidAreaType.TYPE_KEYBOARD ||
+      event.type === window.AvoidAreaType.TYPE_SYSTEM_GESTURE) return
     this.changed()
   }
 
@@ -76,16 +89,18 @@ export class MiuixWindow {
       else w.off('windowStatusChange', this.modeChanged)
     } catch (e) { console.warn('Status events unavailable', e) }
     try {
-      if (add) w.on('avoidAreaChange', this.changed)
-      else w.off('avoidAreaChange', this.changed)
+      if (add) w.on('avoidAreaChange', this.insetsChanged)
+      else w.off('avoidAreaChange', this.insetsChanged)
     } catch (e) { console.warn('Insets unavailable', e) }
+    this.tracksDisplay = false
     try {
       if (add) w.on('displayIdChange', this.changed)
       else w.off('displayIdChange', this.changed)
+      this.tracksDisplay = add
     } catch (e) { console.warn('Display switch events unavailable', e) }
     try {
-      if (add) display.on('change', this.changed)
-      else display.off('change', this.changed)
+      if (add) display.on('change', this.displayChanged)
+      else display.off('change', this.displayChanged)
     } catch (e) { console.warn('Display metrics unavailable', e) }
     if (deviceInfo.sdkApiVersion >= 22) {
       try {
@@ -109,7 +124,14 @@ export class MiuixWindow {
     if (!this.active) return
     const w = this.win
     let properties: window.WindowProperties
-    try { properties = w.getWindowProperties() } catch (_) { return }
+    try {
+      properties = w.getWindowProperties()
+    } catch (_) {
+      // A move may be in progress. Allow the next display event to retry.
+      this.displayId = undefined
+      return
+    }
+    this.displayId = properties.displayId
     const rect = properties.windowRect
     try { this.mode = w.getWindowStatus() } catch (_) { this.mode = window.WindowStatusType.UNDEFINED }
     const floating = this.mode === window.WindowStatusType.FLOATING

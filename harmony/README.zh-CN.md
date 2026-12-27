@@ -47,6 +47,8 @@ hdc list targets
 `python tools/device_tests.py --device 模拟器ID`。测试宿主使用独立包名
 `io.github.jimmywang0417.miuix.tests`，在应用进程里初始化主线程并执行 Kotlin/Native 测试。
 脚本检查对应进程的日志，遇到测试失败、漏跑或跳过会报错。日志保存在 `build/device-tests.log`。
+若模拟器能在同一屏显示首页标题和窗口尺寸，可追加 `--check-gallery`。该检查通过
+`uitest dumpLayout -b` 仅读取测试包的界面，确认启动后窗口宽高均大于零。
 两个变体使用相同的 Gradle 链接目录，请顺序打包。
 
 在 `build/artifacts/` 获取按 ABI 分开的未签名 HAP、独立 Maven ZIP 和 SHA-256 文件。
@@ -100,11 +102,17 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
 - 通过 `LocalHarmonyBrand` 传递 ArkUI 品牌色。缺失时回退到上游默认色。选择自定义种子也可生成浅色和深色方案。
 - `LocalDeviceGravity` 可继续接收 `State<GravitySample?>`，也可为每个宿主创建一个 `HarmonyGravitySource`。
   首个 `rememberDeviceTilt` 使用者进入和最后一个离开时触发需求回调。示例用命令 0 传递该信号。
-  只在有需求、页面可见且窗口有焦点时采样，暂停时调用 `update(null)`。无传感器时使用中性倾斜。
+  只在有需求、页面和窗口均可见且窗口有焦点时采样。单次订阅内跳过连续相同的读数，
+  暂停时调用 `update(null)`。无传感器时使用中性倾斜。
+- 示例为 CPF 自带的触觉反馈声明 `ohos.permission.VIBRATE`。创建控制器时检查一次系统能力，
+  API 19 及以上再读取振动器列表。明确无硬件时禁用振动，检测失败时保留 Compose 默认处理。
+  库本身不申请权限。
 - 将 `miuix-window` 源码包里的 `ohosMain/ets/MiuixWindow.ets` 放入 ArkTS 工程。
   参考 [Index.ets](example/host/entry/src/main/ets/pages/Index.ets)、
   [entry.cpp](example/host/entry/src/main/cpp/entry.cpp) 和
   [Host.kt](example/src/ohosMain/kotlin/Host.kt) 绑定窗口、焦点、尺寸、安全区和圆角。
+  三处示例和类型声明需同步更新。`MiuixWindow` 仍回传 `number[]`，示例通过一个可复用的
+  52 字节 `ArrayBuffer` 传递 13 个有符号 32 位整数，原生侧在回调内同步复制。
   `HarmonyWindowState` 维护快照，`MiuixWindowController` 发送请求。先用 `info.supports(action)`
   判断能力，再根据系统回调确认结果。示例只管理一个单例 Ability，多窗口应用需按窗口分离上下文。
   宿主合并同一轮的窗口通知，首次同步后只发送有变化的快照。窗口铺满所在显示屏时才使用屏幕圆角，
