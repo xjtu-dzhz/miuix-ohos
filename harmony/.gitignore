@@ -1,0 +1,15 @@
+.deps/
+.ohpm/
+.hvigor/
+oh_modules/
+.cxx/
+*.hap
+*.hsp
+*.p12
+*.p7b
+*.cer
+*.jks
+*.keystore
+*.csr
+*.pem
+*.key
