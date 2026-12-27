@@ -35,6 +35,13 @@ def transform(path, text):
         text = once(text, STATE, "import androidx.compose.runtime.derivedStateOf as computedStateOf")
     if CAPTURE in text:
         text = once(text, CAPTURE, "import androidx.compose.animation.AnimatedVisibility as CapturedAnimatedVisibility")
+    if path.endswith(("/BottomSheetContentLayout.kt", "/DialogContentLayout.kt", "/MiuixPopupUtils.kt")):
+        text = once(text, "import androidx.compose.ui.platform.LocalWindowInfo",
+                    "import top.yukonga.miuix.kmp.utils.currentWindowBounds")
+        text = text.replace("val windowInfo = LocalWindowInfo.current", "val windowInfo = currentWindowBounds()")
+        text = text.replace("windowInfo.containerDpSize", "windowInfo")
+        if "LocalWindowInfo" in text or "containerDpSize" in text:
+            raise ValueError(f"Review window measurements in {path}")
     if path.endswith("/utils/Utils.kt"):
         text = once(text, "    Js,\n}", "    Js,\n    HarmonyOS,\n}")
     if path.endswith("/Utils.skiko.kt"):

@@ -35,5 +35,6 @@
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/color/core/Transforms.kt": "8680383438fd992b2d0fb488aeb6974a71ef34e6d0d53ba5d42ebe2db1b473b9",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/BottomSheetContentLayout.kt": "9e228ea6705a24f0f1b38ff75df02c25c84902b71fb90bf7df10d7519ce3f93b",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt": "5646bfb3a33a09005c0ce795fb5c6fc7a6e137179b8e4e080696ffd95497180b",
+  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/MiuixPopupUtils.kt": "688d7bc85dc63b8361ab3c78c235b9db75455c37df4c0d2bda661915cc01d92a",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/SpringUtils.kt": "7fe062a8ecfc58d6ae6de6a99e5513c0878700b5c5ef1c1c0196d895eaf9a687"
 }

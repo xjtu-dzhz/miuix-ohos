@@ -16,10 +16,12 @@ def check(log):
     if not match:
         raise ValueError("No Kotlin/Native test summary from the instrumented process")
     status, count, ignored, suites = map(int, match.groups())
-    if status or ignored or count < 181 or suites < 24 or f"[  PASSED  ] {count} tests." not in log:
+    if status or ignored or count < 183 or suites < 25 or f"[  PASSED  ] {count} tests." not in log:
         raise ValueError(match.group())
     if "HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice" not in log:
         raise ValueError("OHOS back dispatcher test is missing")
+    if "WindowMetricsTest.handlesUnmeasuredAndResizedSurfaces" not in log:
+        raise ValueError("OHOS window bounds test is missing")
     return match.group()
 
 

@@ -14,7 +14,9 @@ class SourceTests(unittest.TestCase):
         locks = json.loads((adapt.HARMONY / "patches.json").read_text())
         for source in adapt.ROOT.glob("miuix-*/src/commonMain/kotlin/**/*.kt"):
             data = source.read_text(encoding="utf-8")
-            if any(key in data for key in (adapt.STATE, adapt.CAPTURE, "import kotlin.math.TAU")):
+            markers = (adapt.STATE, adapt.CAPTURE, "import kotlin.math.TAU", "containerDpSize",
+                       "@JvmInline", "@kotlin.jvm.JvmInline")
+            if any(key in data for key in markers):
                 self.assertIn(source.relative_to(adapt.ROOT).as_posix(), locks)
 
     def test_sources_and_labels(self):
@@ -26,6 +28,7 @@ class SourceTests(unittest.TestCase):
             self.assertNotIn("localClipBounds", text)
             self.assertNotIn("import kotlin.math.TAU", text)
             self.assertIn("LocalSystemCornerRadiusPx.current", text)
+            self.assertEqual(5, text.count("val windowInfo = currentWindowBounds()"))
 
     def test_changed_or_deleted_source_is_rejected(self):
         locks = json.loads((adapt.HARMONY / "patches.json").read_text())
@@ -49,9 +52,11 @@ class SourceTests(unittest.TestCase):
 
     def test_device_log_requires_successful_run_and_back_test(self):
         ok = ("HarmonyBackDispatcherTest.rootFallsThroughAndReentrantDispatchDoesNotPopTwice\n"
-              "[  PASSED  ] 181 tests.\nMiuixNativeTests status=0 tests=181 ignored=0 suites=24")
+              "WindowMetricsTest.handlesUnmeasuredAndResizedSurfaces\n"
+              "[  PASSED  ] 183 tests.\nMiuixNativeTests status=0 tests=183 ignored=0 suites=25")
         self.assertIn("status=0", device_tests.check(ok))
         for partial in ("", ok.replace("status=0", "status=1"), ok.replace("ignored=0", "ignored=1"),
-                        ok.replace("181", "180"), ok.replace("HarmonyBackDispatcherTest", "Other")):
+                        ok.replace("183", "182"), ok.replace("HarmonyBackDispatcherTest", "Other"),
+                        ok.replace("WindowMetricsTest", "Other")):
             with self.assertRaises(ValueError):
                 device_tests.check(partial)
