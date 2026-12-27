@@ -15,6 +15,10 @@
   "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/TiltLight.kt": "8b2e621b738b8dde0865e52ffb4241eb23d466f53634f1765ec9588c3b2e9a17",
   "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt": "860126fce4fe32480d335423c3b8724a8a21d8eea5733b780c77734a16a1e6c5",
   "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/runtime/NavPresentation.kt": "ea4f121e36940d79384feb617bd02985b39be287556ba318be712268ced77274",
+  "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/runtime/NavSettleEasing.kt": "0de3374c642bfe17d13019476232681499bd8d596d00a24e4bf002d54bbcab71",
+  "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/transition/internal/NavConcavePolygon.kt": "029f38cc130aaca8b5fd66569b9eb01cbb2e966020bf9460fef15e8d4251fba8",
+  "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/transition/internal/NavOutlineMorph.kt": "2a97aec112f7867de9a1800379111622d6d720ada90255b8d7d95848305a9260",
+  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/anim/MiuixEasing.kt": "04f1159167a19b82441cab171beb597d31d5fc4765d2d3e1be5986bfe0c67107",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/BreadcrumbBar.kt": "7dc0cd6f9a6a22a0323b7177f219cb260477ba5a3ad5f70b837bbe2216f54fb7",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/NumberPicker.kt": "61fa3dbd005be51d9a7a7240873db933b60d4e7e2d2ebc8b9be4dd537356295b",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/PullToRefresh.kt": "e84418af02581c6ed8cd4d97de96739e78c5fb9f5cc1169b9a794a60ed2e0fa2",
@@ -23,6 +27,8 @@
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TabRow.kt": "fffb772bb0167a812c5457cbfe2873491eae6d55bc79b1049318f71c53397a6b",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TextField.kt": "980413a69a8fbcb6b09cfd4f85772e4d0dd40bef2d31cc23270fc2155272aea9",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/basic/TopAppBar.kt": "262f4b003796e69950a5d4a5ad22f3ca22bebbbb0ab732625c7abaf40c92702b",
+  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/color/core/Transforms.kt": "8680383438fd992b2d0fb488aeb6974a71ef34e6d0d53ba5d42ebe2db1b473b9",
   "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/BottomSheetContentLayout.kt": "9e228ea6705a24f0f1b38ff75df02c25c84902b71fb90bf7df10d7519ce3f93b",
-  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt": "5646bfb3a33a09005c0ce795fb5c6fc7a6e137179b8e4e080696ffd95497180b"
+  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/layout/DialogContentLayout.kt": "5646bfb3a33a09005c0ce795fb5c6fc7a6e137179b8e4e080696ffd95497180b",
+  "miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/SpringUtils.kt": "7fe062a8ecfc58d6ae6de6a99e5513c0878700b5c5ef1c1c0196d895eaf9a687"
 }

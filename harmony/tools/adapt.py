@@ -21,6 +21,9 @@ def once(text, old, new):
 
 def transform(path, text):
     original = text
+    if "import kotlin.math.TAU\n" in text:
+        text = once(text, "import kotlin.math.TAU\n", "")
+        text = re.sub(r"\bTAU\b", "(2.0 * kotlin.math.PI)", text)
     if STATE in text:
         text = once(text, STATE, "import androidx.compose.runtime.derivedStateOf as computedStateOf")
     if CAPTURE in text:
@@ -84,7 +87,7 @@ def kolor(out, jar):
                 text = once(text, "\n@Poko\n", "\n" + modifier + "data ")
                 if name == "DynamicColor":
                     start = text.index("  internal fun copy(")
-                    end = text.index("\n  )", start) + 4
+                    end = text.index("\n  )\n", start) + 4
                     text = text[:start] + text[end:]
                 if name == "ViewingConditions":
                     text = once(text, "@Poko.ReadArrayContent internal val rgbD: DoubleArray",
