@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets || '["style","android","linux","windows","js","wasm","macos","ios"]') }}
-    runs-on: ${{ (matrix.target == 'macos' || matrix.target == 'ios') && 'macos-26' || matrix.target == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    runs-on: ${{ (matrix.target == 'macos' || matrix.target == 'ios') && 'macos-latest' || matrix.target == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
