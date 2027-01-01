@@ -145,7 +145,9 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
   `HarmonyWindowState` 维护快照，`MiuixWindowController` 发送请求。先用 `info.supports(action)`
   判断能力，再根据系统回调确认结果。示例只管理一个单例 Ability，多窗口应用需按窗口分离上下文。
   宿主合并同一轮的窗口通知，首次同步后只发送有变化的快照。窗口铺满所在显示屏时才使用屏幕圆角，
-  浮窗按自身圆角和所在显示屏的密度换算。
+  浮窗内的控件按窗口自身圆角和所在显示屏的密度换算。将 `window.info.navigationCornerRadiusPx`
+  传给 `LocalNavSystemCornerRadiusPx`，浮窗、最大化窗口和分屏的导航转场圆角就会归零。
+  未接入这个值的宿主仍沿用原有窗口圆角。
 - 示例只在玻璃对话框或底部弹层打开时开始录制列表背景，等 `onDismissFinished` 再释放，忽略旧实例回调。
   毛玻璃和模糊可通过示例开关关闭。实际应用可根据设备帧耗时选用不透明背景。
   自由窗口依赖系统授权和窗口模式，手机不会展示不可用的桌面按钮。

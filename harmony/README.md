@@ -128,7 +128,10 @@ or signing task runs in the workflow.
   events arriving after disposal are ignored.
 - Provide `LocalHarmonyBrand` and `LocalSystemCornerRadiusPx` from the theme and
   the window's own display. Only use display corners for a window spanning that
-  display. Floating windows use their own radius. The host merges window events
+  display. Floating windows use their own radius for controls. Also provide
+  `LocalNavSystemCornerRadiusPx` from `window.info.navigationCornerRadiusPx`
+  so navigation returns zero in floating, maximized and split windows. Without this
+  provider, navigation continues to use the host's original radius. The host merges window events
   in the same turn and sends only changed snapshots after the initial one.
 - `LocalDeviceGravity` accepts an existing `State<GravitySample?>` or one
   `HarmonyGravitySource` per host. Its callback tells the host when the first
