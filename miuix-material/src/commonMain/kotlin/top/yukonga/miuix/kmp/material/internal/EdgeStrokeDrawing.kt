@@ -3,8 +3,10 @@
 
 package top.yukonga.miuix.kmp.material.internal
 
-import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
@@ -19,9 +21,13 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.RuntimeShader
 import top.yukonga.miuix.kmp.material.ShaderBrushCache
 import top.yukonga.miuix.kmp.material.asBrush
+import top.yukonga.miuix.kmp.material.effectiveCornerDirection
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.prefersAnalyticPathRendering
 import top.yukonga.miuix.kmp.material.setGlassSilhouetteRadiiUniforms
 import top.yukonga.miuix.kmp.material.setSilhouetteRadiiUniforms
+import top.yukonga.miuix.kmp.material.withPhysicalGlassRadii
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -50,25 +56,158 @@ internal fun DrawScope.drawEdgeStrokeShape(
     val heightPx = size.height
     if (widthPx <= 0f || heightPx <= 0f) return
 
+    val ts = shape.topStart.toPx(size, this)
+    val te = shape.topEnd.toPx(size, this)
+    val be = shape.bottomEnd.toPx(size, this)
+    val bs = shape.bottomStart.toPx(size, this)
     val brush = if (brushCache != null) {
-        brushCache.obtain(this, shape, alpha, stroke = stroke) { ts, te, be, bs ->
+        brushCache.obtain(this, shape, ts, te, be, bs, alpha, stroke = stroke) {
             buildEdgeStrokeBrush(shape, ts, te, be, bs, widthPx, heightPx, stroke, alpha)
         }
     } else {
-        buildEdgeStrokeBrush(
-            shape,
-            shape.topStart.toPx(size, this),
-            shape.topEnd.toPx(size, this),
-            shape.bottomEnd.toPx(size, this),
-            shape.bottomStart.toPx(size, this),
-            widthPx,
-            heightPx,
-            stroke,
-            alpha,
-        )
+        buildEdgeStrokeBrush(shape, ts, te, be, bs, widthPx, heightPx, stroke, alpha)
     }
 
-    drawRect(brush = brush, blendMode = stroke.blendMode)
+    drawPerimeterShaderRects(
+        brush = brush,
+        blendMode = stroke.blendMode,
+        shape = shape,
+        topStart = ts,
+        topEnd = te,
+        bottomEnd = be,
+        bottomStart = bs,
+        straightBandPx = edgeStrokeBandPx(stroke),
+    )
+}
+
+internal fun DrawScope.edgeStrokeBandPx(stroke: EdgeStroke): Float = maxOf(
+    (stroke.width.toPx() + 0.5f).fastCoerceAtMost(size.minDimension * 0.5f),
+    stroke.bevel.toPx() + 0.5f,
+)
+
+/**
+ * Draws [brush] over the non-overlapping perimeter strips and corner tiles where an edge/rim
+ * shader can emit non-zero alpha on Skiko, skipping the unlit flat interior. Falls back to a
+ * single full-size rect on Android HWUI (where issuing 4–8 separate RuntimeShader draw calls per
+ * bar adds RT/GPU overhead that outweighs the shader's built-in interior early-out), when
+ * [blendMode] is not [BlendMode.Plus], or when the corners cover the full surface.
+ */
+internal fun DrawScope.drawPerimeterShaderRects(
+    brush: ShaderBrush,
+    blendMode: BlendMode,
+    shape: CornerBasedShape,
+    topStart: Float,
+    topEnd: Float,
+    bottomEnd: Float,
+    bottomStart: Float,
+    straightBandPx: Float,
+    alpha: Float = 1f,
+) {
+    val w = size.width
+    val h = size.height
+    // Only additive Plus is guaranteed seam-free along AA-shared strip boundaries under fractional
+    // sizes, scroll translations, or scales (0.37*src + 0.63*src == 1.0*src). Keep Android on a
+    // single drawRect to avoid multiplying RuntimeShader draw calls on tiled mobile GPUs.
+    @OptIn(InternalGraphicsResourceApi::class)
+    if (blendMode != BlendMode.Plus || !prefersAnalyticPathRendering()) {
+        drawRect(brush = brush, alpha = alpha, blendMode = blendMode)
+        return
+    }
+    val band = (ceil(straightBandPx) + 2f).fastCoerceAtMost(minOf(w, h) * 0.5f)
+    if (band * 2f >= w || band * 2f >= h) {
+        drawRect(brush = brush, alpha = alpha, blendMode = blendMode)
+        return
+    }
+    val extension = (shape as? GlassShape)?.extension ?: 1f
+    val direction = shape.effectiveCornerDirection(layoutDirection)
+    val halfW = w * 0.5f
+    val halfH = h * 0.5f
+    var tl = 0f
+    var tr = 0f
+    var br = 0f
+    var bl = 0f
+    if (shape is GlassShape) {
+        withPhysicalGlassRadii(size, direction, topStart, topEnd, bottomEnd, bottomStart) { r0, r1, r2, r3 ->
+            tl = r0
+            tr = r1
+            br = r2
+            bl = r3
+        }
+    } else {
+        // Non-GlassShape strokes use setSilhouetteRadiiUniforms, which clamps each corner to halfMin independently.
+        val isLtr = direction == LayoutDirection.Ltr
+        val halfMin = minOf(halfW, halfH)
+        tl = (if (isLtr) topStart else topEnd).coerceIn(0f, halfMin)
+        tr = (if (isLtr) topEnd else topStart).coerceIn(0f, halfMin)
+        br = (if (isLtr) bottomEnd else bottomStart).coerceIn(0f, halfMin)
+        bl = (if (isLtr) bottomStart else bottomEnd).coerceIn(0f, halfMin)
+    }
+    fun cornerExtent(radius: Float, halfAxis: Float): Float {
+        if (radius <= 0f) return band
+        val span = squircleCornerSpan(radius, halfAxis, extension)
+        return maxOf(band, ceil(span) + 2f).fastCoerceAtMost(halfAxis)
+    }
+
+    val tlX = cornerExtent(tl, halfW)
+    val tlY = cornerExtent(tl, halfH)
+    val trX = cornerExtent(tr, halfW)
+    val trY = cornerExtent(tr, halfH)
+    val brX = cornerExtent(br, halfW)
+    val brY = cornerExtent(br, halfH)
+    val blX = cornerExtent(bl, halfW)
+    val blY = cornerExtent(bl, halfH)
+
+    val topH = maxOf(tlY, trY)
+    val botH = maxOf(blY, brY)
+
+    fun emit(left: Float, top: Float, right: Float, bottom: Float) {
+        if (left < right && top < bottom) {
+            drawRect(
+                brush = brush,
+                topLeft = Offset(left, top),
+                size = Size(right - left, bottom - top),
+                alpha = alpha,
+                blendMode = blendMode,
+            )
+        }
+    }
+
+    if (topH + botH >= h) {
+        val leftW = maxOf(tlX, blX)
+        val rightW = maxOf(trX, brX)
+        if (leftW + rightW >= w) {
+            drawRect(brush = brush, alpha = alpha, blendMode = blendMode)
+            return
+        }
+        emit(0f, 0f, leftW, h)
+        emit(w - rightW, 0f, w, h)
+        emit(leftW, 0f, w - rightW, band)
+        emit(leftW, h - band, w - rightW, h)
+        return
+    }
+
+    // Top band
+    if (tlX + trX >= w || topH <= band) {
+        emit(0f, 0f, w, topH)
+    } else {
+        emit(0f, 0f, tlX, topH)
+        emit(w - trX, 0f, w, topH)
+        emit(tlX, 0f, w - trX, band)
+    }
+
+    // Middle band (straight left and right edges only)
+    val midBottom = h - botH
+    emit(0f, topH, band, midBottom)
+    emit(w - band, topH, w, midBottom)
+
+    // Bottom band
+    if (blX + brX >= w || botH <= band) {
+        emit(0f, midBottom, w, h)
+    } else {
+        emit(0f, midBottom, blX, h)
+        emit(w - brX, midBottom, w, h)
+        emit(blX, h - band, w - brX, h)
+    }
 }
 
 private fun DrawScope.buildEdgeStrokeBrush(
@@ -84,10 +223,10 @@ private fun DrawScope.buildEdgeStrokeBrush(
 ): ShaderBrush {
     val source = edgeStrokeShader(stroke.peak)
     val shader = sharedShaderCache.obtainRuntimeShader(source.key, source.source)
+    val direction = shape.effectiveCornerDirection(layoutDirection)
     if (shape is GlassShape) {
-        shader.setGlassSilhouetteRadiiUniforms(shape.cornerDirection(layoutDirection), size, topStart, topEnd, bottomEnd, bottomStart, shape.extension)
+        shader.setGlassSilhouetteRadiiUniforms(direction, size, topStart, topEnd, bottomEnd, bottomStart, shape.extension)
     } else {
-        val direction = if (shape is AbsoluteRoundedCornerShape) LayoutDirection.Ltr else layoutDirection
         shader.setSilhouetteRadiiUniforms(direction, size, topStart, topEnd, bottomEnd, bottomStart, smoothing = 0f)
     }
     shader.setEdgeStrokeUniforms(

@@ -5,6 +5,8 @@ package top.yukonga.miuix.kmp.blur
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
+import top.yukonga.miuix.kmp.material.isOffscreenLayerCached
 import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
 
 /**
@@ -248,6 +250,36 @@ fun Modifier.progressiveTextureBlur(
     enabled = enabled,
 )
 
+/**
+ * Leaf-band variant of [progressiveTextureBlur] for bar scrims whose children do not use
+ * destination-modifying blend modes. Skips the host Offscreen layer on Skiko (where Offscreen does
+ * not cache an FBO and adds a per-frame `saveLayer` copy), while keeping it on Android HWUI where
+ * persistent Offscreen caching outperforms unisolated multi-tier progressive overlays.
+ */
+@InternalGraphicsResourceApi
+fun Modifier.progressiveTextureBlurBand(
+    backdrop: Backdrop,
+    shape: Shape,
+    blurRadius: Float = BlurDefaults.BlurRadius,
+    gradient: ProgressiveBlur = ProgressiveBlur.Top,
+    noiseCoefficient: Float = BlurDefaults.ProgressiveNoiseCoefficient,
+    colors: BlurColors = BlurColors(),
+    enabled: Boolean = true,
+): Modifier = this.drawBackdrop(
+    backdrop = backdrop,
+    pipeline = ProgressiveTextureBlurPipeline(
+        shape = shape,
+        blurRadiusX = blurRadius,
+        blurRadiusY = blurRadius,
+        progressiveGradient = gradient,
+        noiseCoefficient = noiseCoefficient,
+        colors = colors,
+        requiresOffscreenCompositing = isOffscreenLayerCached(),
+    ),
+    contentBlendMode = ComposeBlendMode.SrcOver,
+    enabled = enabled,
+)
+
 private data class ProgressiveTextureBlurPipeline(
     override val shape: Shape,
     val blurRadiusX: Float,
@@ -255,6 +287,7 @@ private data class ProgressiveTextureBlurPipeline(
     override val progressiveGradient: ProgressiveBlur,
     val noiseCoefficient: Float,
     val colors: BlurColors,
+    override val requiresOffscreenCompositing: Boolean = true,
 ) : BackdropPipeline {
     override fun configureEffects(scope: BackdropEffectScope) {
         scope.progressiveTextureBlurEffect(

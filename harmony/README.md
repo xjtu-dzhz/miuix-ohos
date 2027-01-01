@@ -8,7 +8,7 @@ ten library projects and a gallery. It uses the same Miuix packages as upstream.
 
 | Build | Kotlin | Compose | Other inputs |
 | --- | --- | --- | --- |
-| Upstream 73b8e854 | 2.5.0 | 1.13.0 | Gradle 9.9.4, AGP 9.5.3 |
+| Upstream 7065441b | 2.5.0 | 1.13.0 | Gradle 9.9.4, AGP 9.5.3 |
 | Harmony | 2.4.21-0.1.0 | 1.12.0-0.1.0 | Gradle 9.6.1, Skiko 0.150.1-0.1.0, JDK 21 |
 | Gallery host | OHOS ARM64 or x64 | @cpf-kmp-cmp/compose 1.12.0-0.1.0 | HarmonyOS API 17 minimum, newer window APIs guarded |
 
@@ -128,7 +128,10 @@ or signing task runs in the workflow.
   events arriving after disposal are ignored.
 - Provide `LocalHarmonyBrand` and `LocalSystemCornerRadiusPx` from the theme and
   the window's own display. Only use display corners for a window spanning that
-  display. Floating windows use their own radius. The host merges window events
+  display. Floating windows use their own radius for controls. Also provide
+  `LocalNavSystemCornerRadiusPx` from `window.info.navigationCornerRadiusPx`
+  so navigation returns zero in floating, maximized and split windows. Without this
+  provider, navigation continues to use the host's original radius. The host merges window events
   in the same turn and sends only changed snapshots after the initial one.
 - `LocalDeviceGravity` accepts an existing `State<GravitySample?>` or one
   `HarmonyGravitySource` per host. Its callback tells the host when the first

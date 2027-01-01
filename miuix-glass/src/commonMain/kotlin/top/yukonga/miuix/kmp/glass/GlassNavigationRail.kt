@@ -20,7 +20,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
@@ -127,7 +126,6 @@ import top.yukonga.miuix.kmp.material.GlassShadow
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyle
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -560,11 +558,7 @@ private fun GlassNavigationRailPanel(
                 stroke = stroke,
                 shadow = shadow,
                 shading = false,
-                fallback = if (backdrop == null || !isRuntimeShaderSupported()) {
-                    Modifier.background(MiuixTheme.colorScheme.surfaceContainer)
-                } else {
-                    null
-                },
+                fallback = glassBarFallback(backdrop),
             )
             .clip(shape),
     ) {
@@ -1036,7 +1030,8 @@ private fun NavigationRailRow(
                 val badgeSpace = badgeWidth + badgeGap
                 val labelShift = -badgeSpace / 2 * (1f - fraction)
                 label?.placeRelative((icon.width + labelShift).fastRoundToInt(), (constraints.maxHeight - label.height) / 2)
-                val hasContent = badge.width > BadgeDefaults.Size.roundToPx()
+                val dotSizePx = BadgeDefaults.Size.roundToPx()
+                val hasContent = badge.width > dotSizePx || badge.height > dotSizePx
                 val horizontalOverlap = if (hasContent) 12.dp.roundToPx() else 6.dp.roundToPx()
                 val verticalOverlap = if (hasContent) 14.dp.roundToPx() else 6.dp.roundToPx()
                 val anchorEnd = RailSideIconSize.toPx()

@@ -15,47 +15,39 @@ def patch(name):
     return original, glass_patch.transform(path, original, adapt.once)
 
 
-def string_body(source, declaration):
-    return source.split(declaration, 1)[1].split('"""', 2)[1]
-
-
 class GlassPatchTests(unittest.TestCase):
-    def test_each_stack_preserves_the_original_color_math_and_alpha_boundary(self):
-        original, shader = patch("internal/GlassShader")
-        upstream = string_body(original, "internal val GLASS_COLOR_BLEND_SHADER:")
-        core = string_body(shader, "private const val GLASS_BLEND_CORE:")
-        fallback = string_body(shader, "internal const val GLASS_COLOR_BLEND_SHADER =")
-        stacked = string_body(shader, "internal const val GLASS_STACKED_BLEND_SHADER =")
-        self.assertEqual(core + fallback.lstrip("\n"), upstream)
-        helper = stacked.split("half4 applyStack(", 1)[1].split(") {", 1)[1].split("\n}", 1)[0]
-        for label, name in (("c0", "0"), ("c1", "1"), ("c2", "2"), ("modes", "Mode")):
-            helper = helper.replace(label, "in_blend" + name)
-        self.assertEqual(helper, fallback.split("half4 src = child.eval(coord);")[1].split("\n}")[0])
-        self.assertEqual(stacked.count("child.eval("), 1)
-        self.assertIn("half4 base = applyStack(child.eval(coord), in_base0, in_base1, in_base2, in_baseMode);\n"
-                      "    return applyStack(base, in_blend0, in_blend1, in_blend2, in_blendMode);", stacked)
+    def test_upstream_blends_use_compact_presets_and_bounded_fallback_passes(self):
+        # Keep upstream's preset programs and avoid six-layer general shaders.
+        for name in ("Glass", "internal/GlassUniforms", "internal/GlassColorBlend"):
+            self.assertEqual(*patch(name))
+        _, blend = patch("internal/GlassColorBlend")
+        self.assertIn("underlay == GlassMaterials.ActionBarMaskLight) -> BlendProgram.Light", blend)
+        self.assertIn("underlay == GlassMaterials.ActionBarMaskDark) -> BlendProgram.Dark", blend)
+        self.assertIn("if (count <= 3)", blend)
+        self.assertIn("bindLayer(i, underlayMaterial.layer(i), 1f)", blend)
+        self.assertIn("bindLayer(i, material.layer(i - offset), opacity)", blend)
+        self.assertIn("val bottom = buildThreeLayerEffect(underlayMaterial, null, 1f, 0f)", blend)
+        self.assertIn("val top = buildThreeLayerEffect(null, material, opacity, ditherCoeff)", blend)
+        self.assertIn("return bottom.chainWith(top)", blend)
 
-    def test_underlay_uniforms_are_separate_and_always_full_strength(self):
-        _, uniforms = patch("internal/GlassUniforms")
-        self.assertIn('val cacheKey = if (underlay == null) key else "${key}Stacked"', uniforms)
-        for index, prop in enumerate(("first", "second", "third")):
-            self.assertIn(f'setLayerUniform({index}, underlay.{prop}, 1f, "in_base")', uniforms)
-        self.assertIn('prefix: String = "in_blend"', uniforms)
-        self.assertIn("first.color.alpha * surfaceAlpha", uniforms)
-        self.assertIn("layer.color.alpha * surfaceAlpha", uniforms)
-
-    def test_stacked_path_is_after_blur_with_original_fallback_and_cache_invalidation(self):
-        original, pipeline = patch("Glass")
-        self.assertIn(original[original.index("            if (underlayMaterial != null) {"):], pipeline)
-        steps = ("cachedMaterialBlendEffect = null", "stackedBlendRejected = false",
-                 "cachedBlendEffectGeneration = generation", "blur(radius)",
-                 "if (!shading && underlayMaterial != null && material != null && !stackedBlendRejected)",
-                 "buildColorBlendEffect(material, alpha, underlay = underlayMaterial)", "catch (_: Exception)",
-                 "effect(stacked)", "return@with", "stackedBlendRejected = true", "effect(underlay)",
-                 "effect(blend)", "if (shading) glassEffect(")
+    def test_blend_cache_tracks_dither_and_preserves_pipeline_order(self):
+        _, pipeline = patch("Glass")
+        steps = ("cachedBlendEffect = null", "cachedBlendDitherCoeff = Float.NaN",
+                 "cachedBlendEffectGeneration = generation", "cachedBlendShaderCache = shaderCache",
+                 "blurBackdrop(", "if (hasColorBlend)", "cachedBlendDitherCoeff == blendDither",
+                 "buildColorBlendEffect(", "underlayMaterial = underlayMaterial",
+                 "ditherCoeff = blendDither", "pointwiseEffect(blend, inlineDitherApplied = blendDither > 0f)",
+                 "if (shading)", "glassEffect(")
         pos = 0
         for step in steps:
             pos = pipeline.index(step, pos) + len(step)
+
+    def test_unsupported_shader_backend_skips_blend_before_touching_skiko(self):
+        path = "miuix-blur/src/commonMain/kotlin/top/yukonga/miuix/kmp/blur/BackdropEffectScope.kt"
+        text = adapt.transform(path, (adapt.ROOT / path).read_text(encoding="utf-8"))
+        builder = text.split("fun BackdropEffectScope.buildRuntimeShaderEffect(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(builder.index("if (!isRuntimeShaderSupported()) return null"),
+                        builder.index("obtainRuntimeShader("))
 
     def test_flat_interior_skips_only_unused_geometry_and_light_work(self):
         original, shader = patch("internal/GlassShader")
@@ -63,13 +55,16 @@ class GlassPatchTests(unittest.TestCase):
         self.assertIn("if (x >= 0.85) return 1.0;", agsl)
         self.assertIn("float depth = clamp(-d / edge, 0.0, 1.0);", shader)
         self.assertIn("bool isFlat = shaped >= 1.0;", shader)
-        self.assertIn("float2 gradient = -d < edge ? sdfGradient(local) : float2(0.0);", shader)
+        main = shader.split("half4 main(float2 coord) {", 1)[1]
+        self.assertEqual(main, original.split("half4 main(float2 coord) {", 1)[1])
+        self.assertIn("if (-d < edge) {\n        float2 gradient = sdfGradient(local);", main)
+        rim_body = main.split("if (length(gradient) > 0.5) {", 1)[1].split("} else {", 1)[0]
+        self.assertEqual(3, rim_body.count("shadeMaterial(local"))
+        self.assertIn("material = finishMaterial(sampleBackdrop(local), local, glassTint);", main)
         rim = shader.split("if (rimZ > 0.000001) {")[1].split("\n    }")[0]
         self.assertIn("float4 mirrored = sampleBackdrop(", rim)
         self.assertIn("material.rgb = addLight(material.rgb, mirrored.rgb,", rim)
         self.assertIn("return color + lightColor * strength * mix(", shader)
-        self.assertEqual(shader.split("if (-d < edge &&")[1].split('"""')[0],
-                         original.split("if (-d < edge &&")[1].split('"""')[0])
 
     def test_tint_keeps_luminance_weight_and_all_wide_samples(self):
         original, shader = patch("internal/GlassShader")

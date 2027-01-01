@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -43,6 +44,7 @@ import top.yukonga.miuix.kmp.material.GlassCapsule
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -458,12 +460,129 @@ class SquircleModifierTest {
             for (across in 0 until shortSide) {
                 val left = (0 until longSide).first { blue(0, it, across) }
                 val right = (longSide - 1 downTo 0).first { blue(0, it, across) }
+                // At the grazing tangent rows (dy/dx ≈ 0), Skia's AA clip mask and analytic path
+                // rasterizer can cross the 0.5 alpha threshold 2px apart for the exact same Path.
+                val tolerance = if (across == 0 || across == shortSide - 1) 2 else 1
                 for (tile in 1..2) {
                     val otherLeft = (0 until longSide).first { blue(tile, it, across) }
                     val otherRight = (longSide - 1 downTo 0).first { blue(tile, it, across) }
-                    assertTrue(abs(left - otherLeft) <= 1 && abs(right - otherRight) <= 1, "Capsule edges differ at $across")
+                    assertTrue(
+                        abs(left - otherLeft) <= tolerance && abs(right - otherRight) <= tolerance,
+                        "Capsule edges differ at $across (tile=$tile): ($left,$right) vs ($otherLeft,$otherRight)",
+                    )
                 }
             }
+        }
+    }
+
+    @Test
+    fun fitsInOffscreenLayerRespectsHwui64PxAlignmentAndNonFiniteSizes() {
+        assertTrue(fitsInOffscreenLayer(1080f, 2400f))
+        assertTrue(fitsInOffscreenLayer(4096f, 2112f))
+        // 2160 rounds up to 2176 under HWUI LAYER_SIZE=64, exceeding 4096*2160 backing-store area.
+        assertFalse(fitsInOffscreenLayer(4096f, 2160f))
+        assertFalse(fitsInOffscreenLayer(4096f, 2113f))
+        assertFalse(fitsInOffscreenLayer(4097f, 100f))
+        assertFalse(fitsInOffscreenLayer(0f, 100f))
+        assertFalse(fitsInOffscreenLayer(-10f, 100f))
+        assertFalse(fitsInOffscreenLayer(Float.NaN, 100f))
+        assertFalse(fitsInOffscreenLayer(Float.POSITIVE_INFINITY, 100f))
+    }
+
+    @Test
+    fun dynamicCornerTransitionAcrossCapsuleAndSquircleMaintainsClipping() = runComposeUiTest {
+        val cornerRadius = mutableStateOf(40.dp)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .background(Color.White),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .squircleSurface(color = Color.Blue, cornerRadius = cornerRadius.value),
+                    ) {
+                        Box(Modifier.size(32.dp).background(Color.Red))
+                    }
+                }
+            }
+        }
+
+        for (target in listOf(40.dp, 20.dp, 16.dp, 40.dp)) {
+            runOnIdle { cornerRadius.value = target }
+            val pixels = onRoot().captureToImage().toPixelMap()
+            assertEquals(Color.White, pixels[1, 1], "Outer corner must stay clipped at radius=$target")
+            assertEquals(Color.Red, pixels[20, 20], "Interior child must stay visible at radius=$target")
+            assertEquals(Color.Blue, pixels[60, 60], "Surface fill must stay visible at radius=$target")
+        }
+    }
+
+    @Test
+    fun squircleLayerNodeSkipsRemeasureAndSameModePlacementUpdates() = runComposeUiTest {
+        val cornerRadius = mutableStateOf(16.dp)
+        val offscreenCached = mutableStateOf(true)
+        var childMeasures = 0
+        var childPlacements = 0
+        val countLayout = Modifier.layout { measurable, constraints ->
+            childMeasures++
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                childPlacements++
+                placeable.place(0, 0)
+            }
+        }
+
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val r = cornerRadius.value
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .background(Color.White),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .squircleLayerForTest(r, offscreenCached = offscreenCached.value)
+                            .then(countLayout),
+                    ) {
+                        Box(Modifier.size(24.dp).background(Color.Red))
+                    }
+                }
+            }
+        }
+
+        for (cached in listOf(true, false)) {
+            runOnIdle {
+                offscreenCached.value = cached
+                cornerRadius.value = 16.dp
+            }
+            waitForIdle()
+            val initialMeasures = childMeasures
+            val initialPlacements = childPlacements
+            assertEquals(Color.Red, onRoot().captureToImage().toPixelMap()[1, 1], "Non-capsule mode (cached=$cached) should not clip")
+
+            // Same-mode radius updates (OFFSCREEN->OFFSCREEN or NONE->NONE) must trigger neither re-measure nor re-placement.
+            for (r in listOf(20.dp, 24.dp, 12.dp)) {
+                runOnIdle { cornerRadius.value = r }
+                waitForIdle()
+            }
+            assertEquals(initialMeasures, childMeasures, "Same-mode radius changes (cached=$cached) must not re-measure")
+            assertEquals(initialPlacements, childPlacements, "Same-mode radius changes (cached=$cached) must not re-place")
+
+            // Cross-mode transition to capsule (40.dp on 80x80) must apply CapsuleLayerBlock without re-measuring.
+            runOnIdle { cornerRadius.value = 40.dp }
+            waitForIdle()
+            assertEquals(initialMeasures, childMeasures, "Cross-mode transition to capsule (cached=$cached) must not re-measure")
+            assertEquals(Color.White, onRoot().captureToImage().toPixelMap()[1, 1], "CapsuleLayerBlock (cached=$cached) must clip at 40.dp")
+
+            // Cross-mode transition back from capsule must clear CapsuleLayerBlock without re-measuring.
+            runOnIdle { cornerRadius.value = 20.dp }
+            waitForIdle()
+            assertEquals(initialMeasures, childMeasures, "Cross-mode transition from capsule (cached=$cached) must not re-measure")
+            assertEquals(Color.Red, onRoot().captureToImage().toPixelMap()[1, 1], "Leaving capsule mode (cached=$cached) must clear clip")
         }
     }
 }

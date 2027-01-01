@@ -315,6 +315,30 @@ test('window visibility gates sampling and deduplication resets per subscription
   assert.deepEqual(samples, [[-1, -2, -3], [-1, -2, -4], [0, 0, 0], [-1, -2, -4], [0, 0, 0]])
 })
 
+test('a display corner is restored only after full-screen bounds and mode both return', async () => {
+  const { state, callbacks, snapshots, rect, status } = harness()
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[11], 36)
+  rect.width = 540
+  callbacks.get('windowSizeChange')()
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[11], 0)
+  state.mode = status.MAXIMIZE
+  rect.width = 1080
+  callbacks.get('windowStatusChange')()
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[11], 0)
+  state.mode = status.FULL_SCREEN
+  rect.left = 1
+  callbacks.get('windowStatusChange')()
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[11], 0)
+  rect.left = 0
+  callbacks.get('windowSizeChange')()
+  await nextTurn()
+  assert.equal(snapshots.at(-1)[11], 36)
+})
+
 test('corners use the owning display, including density changes and display removal', async () => {
   const { state, callbacks, snapshots, panel, status } = harness()
   await nextTurn()

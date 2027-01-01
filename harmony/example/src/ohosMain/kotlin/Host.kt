@@ -29,6 +29,7 @@ import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 import top.yukonga.miuix.kmp.material.sensor.GravitySample
 import top.yukonga.miuix.kmp.material.sensor.HarmonyGravitySource
 import top.yukonga.miuix.kmp.material.sensor.LocalDeviceGravity
+import top.yukonga.miuix.kmp.nav.core.LocalNavSystemCornerRadiusPx
 import top.yukonga.miuix.kmp.nav.gesture.HarmonyBackDispatcher
 import top.yukonga.miuix.kmp.theme.LocalHarmonyBrand
 import top.yukonga.miuix.kmp.utils.LocalSystemCornerRadiusPx
@@ -74,6 +75,7 @@ fun create(env: napi_env, send: CPointer<CFunction<(Int, Int, Int) -> Unit>>, ha
             LocalDeviceGravity provides host.gravity,
             LocalHarmonyBrand provides host.brand.value,
             LocalSystemCornerRadiusPx provides host.window.info.cornerRadiusPx,
+            LocalNavSystemCornerRadiusPx provides host.window.info.navigationCornerRadiusPx,
         ) {
             Showcase(host.window.controller)
         }

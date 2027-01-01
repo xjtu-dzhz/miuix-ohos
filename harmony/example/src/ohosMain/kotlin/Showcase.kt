@@ -123,6 +123,7 @@ internal fun Showcase(window: MiuixWindowController) {
                             switchSection()
                             sliderSection()
                             textFieldSection()
+                            textFieldPreferenceSection()
                             checkboxSection()
                             radioButtonSection()
                             switchPreferenceSection()

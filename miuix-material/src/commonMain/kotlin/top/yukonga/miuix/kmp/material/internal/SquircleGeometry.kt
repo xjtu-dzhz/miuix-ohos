@@ -41,6 +41,20 @@ private const val ANCHOR_COUNT = HALF_CORNER_SEGMENTS * 2 + 1
 private const val FLOAT_ULP_SCALE = 1.1920929e-7f
 private const val FLOAT_MIN_NORMAL = 1.1754944e-38f
 
+@OptIn(InternalGraphicsResourceApi::class)
+private val defaultSquircleSmoothing = smoothingForScale(DEFAULT_SQUIRCLE_EXTENSION)
+
+private class UnitCorner(
+    val x: FloatArray,
+    val y: FloatArray,
+)
+
+private object DefaultUnitCorners {
+    val symmetric = buildUnitCorner(defaultSquircleSmoothing, defaultSquircleSmoothing)
+    val horizontalCap = buildUnitCorner(defaultSquircleSmoothing, 0f)
+    val verticalCap = buildUnitCorner(0f, defaultSquircleSmoothing)
+}
+
 /**
  * Reuses path-building buffers and the last normalized corner contour across matching corners and frames.
  */
@@ -48,50 +62,73 @@ private class SquirclePathScratch {
     val px = FloatArray(CORNER_POINT_COUNT)
     val py = FloatArray(CORNER_POINT_COUNT)
     val hull = IntArray(CORNER_POINT_COUNT)
-    val unitX = FloatArray(CORNER_POINT_COUNT)
-    val unitY = FloatArray(CORNER_POINT_COUNT)
+    private val dynamicUnit = UnitCorner(FloatArray(CORNER_POINT_COUNT), FloatArray(CORNER_POINT_COUNT))
     var cachedSmoothingX = Float.NaN
     var cachedSmoothingY = Float.NaN
 
-    fun ensureUnitCorner(smoothingX: Float, smoothingY: Float) {
-        if (smoothingX == cachedSmoothingX && smoothingY == cachedSmoothingY) return
-        val ex = 2f + smoothingX
-        val ey = 2f + smoothingY
-        val midInsetX = -expm1(LN_HALF / ex)
-        val midInsetY = if (smoothingX == smoothingY) midInsetX else -expm1(LN_HALF / ey)
+    fun unitCorner(smoothingX: Float, smoothingY: Float): UnitCorner {
+        if (smoothingX == defaultSquircleSmoothing) {
+            if (smoothingY == defaultSquircleSmoothing) return DefaultUnitCorners.symmetric
+            if (smoothingY == 0f) return DefaultUnitCorners.horizontalCap
+        } else if (smoothingX == 0f && smoothingY == defaultSquircleSmoothing) {
+            return DefaultUnitCorners.verticalCap
+        }
+        if (smoothingX != cachedSmoothingX || smoothingY != cachedSmoothingY) {
+            populateUnitCorner(smoothingX, smoothingY, dynamicUnit.x, dynamicUnit.y)
+            cachedSmoothingX = smoothingX
+            cachedSmoothingY = smoothingY
+        }
+        return dynamicUnit
+    }
+}
 
+private fun buildUnitCorner(smoothingX: Float, smoothingY: Float): UnitCorner {
+    val unitX = FloatArray(CORNER_POINT_COUNT)
+    val unitY = FloatArray(CORNER_POINT_COUNT)
+    populateUnitCorner(smoothingX, smoothingY, unitX, unitY)
+    return UnitCorner(unitX, unitY)
+}
+
+private fun populateUnitCorner(
+    smoothingX: Float,
+    smoothingY: Float,
+    unitX: FloatArray,
+    unitY: FloatArray,
+) {
+    val ex = 2f + smoothingX
+    val ey = 2f + smoothingY
+    val midInsetX = -expm1(LN_HALF / ex)
+    val midInsetY = if (smoothingX == smoothingY) midInsetX else -expm1(LN_HALF / ey)
+
+    writeUnitCornerHalf(
+        smoothing = smoothingX,
+        exponent = ex,
+        otherExponent = ey,
+        end = 1f - midInsetX,
+        midInset = midInsetX,
+        otherMidInset = midInsetY,
+        forward = true,
+        unitX = unitX,
+        unitY = unitY,
+    )
+    if (smoothingX == smoothingY) {
+        for (i in 0 until HALF_CORNER_POINT_COUNT - 1) {
+            val mirror = CORNER_POINT_COUNT - 1 - i
+            unitX[mirror] = unitY[i]
+            unitY[mirror] = unitX[i]
+        }
+    } else {
         writeUnitCornerHalf(
-            smoothing = smoothingX,
-            exponent = ex,
-            otherExponent = ey,
-            end = 1f - midInsetX,
-            midInset = midInsetX,
-            otherMidInset = midInsetY,
-            forward = true,
+            smoothing = smoothingY,
+            exponent = ey,
+            otherExponent = ex,
+            end = 1f - midInsetY,
+            midInset = midInsetY,
+            otherMidInset = midInsetX,
+            forward = false,
             unitX = unitX,
             unitY = unitY,
         )
-        if (smoothingX == smoothingY) {
-            for (i in 0 until HALF_CORNER_POINT_COUNT - 1) {
-                val mirror = CORNER_POINT_COUNT - 1 - i
-                unitX[mirror] = unitY[i]
-                unitY[mirror] = unitX[i]
-            }
-        } else {
-            writeUnitCornerHalf(
-                smoothing = smoothingY,
-                exponent = ey,
-                otherExponent = ex,
-                end = 1f - midInsetY,
-                midInset = midInsetY,
-                otherMidInset = midInsetX,
-                forward = false,
-                unitX = unitX,
-                unitY = unitY,
-            )
-        }
-        cachedSmoothingX = smoothingX
-        cachedSmoothingY = smoothingY
     }
 }
 
@@ -174,13 +211,13 @@ class SquircleGeometry(
         val scratch = scratchSlot.exchange(null) ?: SquirclePathScratch()
         try {
             path.moveTo(tl.width, 0f)
-            path.lineTo(w - tr.width, 0f)
+            if (w - tr.width > tl.width) path.lineTo(w - tr.width, 0f)
             path.addCorner(tr, ox = w, oy = 0f, sx = -tr.width, sy = tr.height, horizontalFirst = true, scratch)
-            path.lineTo(w, h - br.height)
+            if (h - br.height > tr.height) path.lineTo(w, h - br.height)
             path.addCorner(br, ox = w, oy = h, sx = -br.width, sy = -br.height, horizontalFirst = false, scratch)
-            path.lineTo(bl.width, h)
+            if (w - br.width > bl.width) path.lineTo(bl.width, h)
             path.addCorner(bl, ox = 0f, oy = h, sx = bl.width, sy = -bl.height, horizontalFirst = true, scratch)
-            path.lineTo(0f, tl.height)
+            if (h - bl.height > tl.height) path.lineTo(0f, tl.height)
             path.addCorner(tl, ox = 0f, oy = 0f, sx = tl.width, sy = tl.height, horizontalFirst = false, scratch)
             path.close()
         } finally {
@@ -188,6 +225,13 @@ class SquircleGeometry(
             scratchSlot.store(scratch)
         }
     }
+}
+
+internal fun squircleCornerSpan(radius: Float, halfAxis: Float, extension: Float): Float {
+    if (radius <= 0f) return 0f
+    // Keep half the room between each circular tangent and the middle of its edge.
+    // At a capsule tip the short-axis span reaches the midpoint with a quadratic term.
+    return if (extension > 1f) minOf(radius * extension, radius + (halfAxis - radius) * 0.5f) else radius
 }
 
 internal inline fun <T> withSquircleCorner(
@@ -200,10 +244,8 @@ internal inline fun <T> withSquircleCorner(
 ): T {
     if (radius == 0f) return block(0f, 0f, 0f, 0f)
     val desiredSpan = radius * extension
-    // Keep half the room between each circular tangent and the middle of its edge.
-    // At a capsule tip the short-axis span reaches the midpoint with a quadratic term.
-    val x = minOf(desiredSpan, radius + (halfWidth - radius) * 0.5f)
-    val y = minOf(desiredSpan, radius + (halfHeight - radius) * 0.5f)
+    val x = squircleCornerSpan(radius, halfWidth, extension)
+    val y = squircleCornerSpan(radius, halfHeight, extension)
     val smoothingX = if (x == desiredSpan) smoothing else smoothingForScale(x / radius)
     val smoothingY = when (y) {
         x -> smoothingX
@@ -212,9 +254,6 @@ internal inline fun <T> withSquircleCorner(
     }
     return block(x, y, smoothingX, smoothingY)
 }
-
-@OptIn(InternalGraphicsResourceApi::class)
-private val defaultSquircleSmoothing = smoothingForScale(DEFAULT_SQUIRCLE_EXTENSION)
 
 @OptIn(InternalGraphicsResourceApi::class)
 internal fun squircleSmoothingForExtension(extension: Float): Float = if (extension == DEFAULT_SQUIRCLE_EXTENSION) {
@@ -246,9 +285,9 @@ private fun Path.addCorner(
     scratch: SquirclePathScratch,
 ) {
     if (corner.width == 0f) return
-    scratch.ensureUnitCorner(corner.smoothingX, corner.smoothingY)
-    val unitX = scratch.unitX
-    val unitY = scratch.unitY
+    val unit = scratch.unitCorner(corner.smoothingX, corner.smoothingY)
+    val unitX = unit.x
+    val unitY = unit.y
     val px = scratch.px
     val py = scratch.py
     if (horizontalFirst) {

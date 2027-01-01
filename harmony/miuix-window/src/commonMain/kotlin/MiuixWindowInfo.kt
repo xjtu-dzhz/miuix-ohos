@@ -31,6 +31,14 @@ data class MiuixWindowInfo(
     val cornerRadiusPx: Float = 0f,
     val unsupported: Int = 0,
 ) {
+    /** The host reports the screen radius only for a window covering its entire display.
+     * Floating windows keep their own [cornerRadiusPx] for controls, never for page transitions.
+     */
+    val navigationCornerRadiusPx: Float
+        get() = if (mode == WindowMode.FullScreen && cornerRadiusPx > 0f &&
+            cornerRadiusPx <= minOf(widthPx, heightPx) / 2f
+        ) cornerRadiusPx else 0f
+
     fun supports(action: WindowAction): Boolean {
         if (unsupported and (1 shl action.code) != 0) return false
         if (widthPx <= 0 || heightPx <= 0 || mode == WindowMode.Minimized) return false

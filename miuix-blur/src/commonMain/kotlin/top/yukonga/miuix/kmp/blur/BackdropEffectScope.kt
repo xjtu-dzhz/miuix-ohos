@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import top.yukonga.miuix.kmp.blur.internal.COLOR_CONTROLS_SHADER
 import top.yukonga.miuix.kmp.blur.internal.MAX_BLUR_TAPS
+import top.yukonga.miuix.kmp.blur.internal.backdropCoveredTexels
 import top.yukonga.miuix.kmp.blur.internal.backdropPaddedExtent
 import top.yukonga.miuix.kmp.blur.internal.backdropTextureSize
 import top.yukonga.miuix.kmp.blur.internal.chain
@@ -49,10 +50,9 @@ sealed interface BackdropEffectScope :
     var downscaleFactor: Float
 
     /**
-     * Noise dithering coefficient. When [downscaleFactor] > 1 the noise is applied at full
-     * resolution after upscaling, so each screen pixel dithers independently. The progressive
-     * composite folds its own dither into the downscaled stack and skips that pass while the
-     * coefficient is low enough for the grain to be imperceptible.
+     * Noise dithering coefficient. While at or below the grain threshold, anti-banding dither is
+     * folded into the downscaled pass and the full-resolution round-trip is skipped; above it,
+     * noise runs at full resolution after upscaling so visible grain stays per screen pixel.
      */
     var noiseCoefficient: Float
 }
@@ -65,7 +65,18 @@ val BackdropEffectScope.backdropTextureOrigin: Offset
 /** Recorded dimensions of the clipped backdrop when the effect uses a single input layer. */
 @InternalGraphicsResourceApi
 val BackdropEffectScope.backdropInputTextureSize: IntSize
-    get() = backdropTextureSize(impl.paddedWidth.toInt(), impl.paddedHeight.toInt(), downscaleFactor)
+    get() = backdropTextureSize(impl.paddedWidth, impl.paddedHeight, downscaleFactor)
+
+/** Maximum safe sample coordinate (in texels) inside the recorded backdrop input. */
+@InternalGraphicsResourceApi
+val BackdropEffectScope.backdropInputMaxSampleCoord: Offset
+    get() {
+        val texSize = backdropInputTextureSize
+        return Offset(
+            backdropCoveredTexels(impl.paddedWidth, downscaleFactor, texSize.width) - 0.5f,
+            backdropCoveredTexels(impl.paddedHeight, downscaleFactor, texSize.height) - 0.5f,
+        )
+    }
 
 /** Effective shader cache used by this scope. Compare by identity when caching shader effects. */
 @InternalGraphicsResourceApi
@@ -116,8 +127,49 @@ fun BackdropEffectScope.colorControls(
 
 /** Chains an arbitrary [RenderEffect] onto [BackdropEffectScope.renderEffect]. */
 fun BackdropEffectScope.effect(effect: RenderEffect) {
+    impl.needsInputBoundsPreservation = true
     renderEffect = renderEffect.chain(effect)
 }
+
+/**
+ * Returns the dither coefficient to fold directly into the caller's final runtime shader pass, or
+ * `0f` when no noise is active, inline dither was already applied, or visible grain
+ * (`> NOISE_GRAIN_THRESHOLD`) must run at full resolution after upscaling.
+ *
+ * Callers that fold a positive coefficient into their shader must mark completion via
+ * [markInlineStackDitherApplied] or `pointwiseEffect(..., inlineDitherApplied = true)` once the
+ * effect is chained.
+ */
+@InternalGraphicsResourceApi
+fun BackdropEffectScope.inlineStackDitherCoeff(): Float {
+    val scope = impl
+    if (scope.inlineNoiseApplied) return 0f
+    return scope.effectiveStackDitherCoeff()
+}
+
+/** Marks that stack dithering has been folded into an already-chained runtime shader pass. */
+@InternalGraphicsResourceApi
+fun BackdropEffectScope.markInlineStackDitherApplied() {
+    impl.inlineNoiseApplied = true
+}
+
+/**
+ * Chains a pointwise [RenderEffect] (zero sample radius, reading only `coord`) without flagging
+ * [BackdropEffectScopeImpl.needsInputBoundsPreservation], avoiding an unnecessary Skiko tile wrapper
+ * when no spatial filter precedes it.
+ */
+@InternalGraphicsResourceApi
+fun BackdropEffectScope.pointwiseEffect(
+    effect: RenderEffect,
+    inlineDitherApplied: Boolean = false,
+) {
+    renderEffect = renderEffect.chain(effect)
+    if (inlineDitherApplied) impl.inlineNoiseApplied = true
+}
+
+/** Chains [other] after this [RenderEffect] so this effect runs first and [other] consumes its output. */
+@InternalGraphicsResourceApi
+fun RenderEffect.chainWith(other: RenderEffect): RenderEffect = chain(other)
 
 /**
  * Applies a custom runtime shader effect.
@@ -139,6 +191,7 @@ fun BackdropEffectScope.runtimeShaderEffect(
     block: RuntimeShader.() -> Unit,
 ) {
     if (!isRuntimeShaderSupported()) return
+    impl.needsInputBoundsPreservation = true
     val effect = createRuntimeShaderEffect(
         runtimeShader = obtainRuntimeShader(key, shaderString).apply(block),
         uniformShaderName = uniformShaderName,
@@ -208,6 +261,8 @@ internal abstract class BackdropEffectScopeImpl :
     internal var cachedBlurSizeW: Float = Float.NaN
     internal var cachedBlurSizeH: Float = Float.NaN
     internal var cachedBlurScale: Float = -1f
+    internal var cachedBlurTintColor: Color = Color.Unspecified
+    internal var cachedBlurDitherCoeff: Float = Float.NaN
     internal var cachedBlurResult: RenderEffect? = null
 
     // blendColors()/colorControls() don't depend on the animating radius, so cache them: a fixed
@@ -242,6 +297,12 @@ internal abstract class BackdropEffectScopeImpl :
     internal var cachedProgDitherCoeff: Float = Float.NaN
     internal var cachedProgTintColor: Color = Color.Unspecified
     internal var cachedProgResult: RenderEffect? = null
+
+    /** True when the accumulated [renderEffect] includes a spatial shader that samples neighbours. */
+    internal var needsInputBoundsPreservation: Boolean = false
+
+    /** True when the final shader pass already folded stack dither inline. */
+    internal var inlineNoiseApplied: Boolean = false
 
     /** True while the draw path runs the single-layer progressive ramp with folded post blend/fade. */
     internal var progressiveRampActive: Boolean = false
@@ -308,11 +369,25 @@ internal abstract class BackdropEffectScopeImpl :
         return changed
     }
 
-    fun apply(effects: BackdropEffectScope.() -> Unit) {
-        padding = 0f
+    internal fun effectiveStackDitherCoeff(): Float {
+        val coeff = noiseCoefficient
+        if (coeff <= 0f) return 0f
+        // Only apply dither inside the stack at full resolution (1 texel == 1 screen pixel), or
+        // as a budget fallback when a full-resolution noise layer would exceed MAX_OFFSCREEN_PX.
+        // Injecting dither into a downscaled buffer (2x..16x) magnifies every noisy texel into
+        // visible multi-pixel blotches on bilinear upscale.
+        if (downscaleFactor <= 1f) return coeff
+        if (coeff > NOISE_GRAIN_THRESHOLD && maxOf(size.width, size.height) > MAX_OFFSCREEN_PX) return coeff
+        return 0f
+    }
+
+    private fun resetPassState(initialPadding: Float = 0f) {
+        padding = initialPadding
         renderEffect = null
         downscaleFactor = 1f
         noiseCoefficient = 0f
+        needsInputBoundsPreservation = false
+        inlineNoiseApplied = false
         blurBuiltPaddedW = Float.NaN
         blurBuiltPaddedH = Float.NaN
         // Stale pre-blur stash must not survive an effects block that stops calling progressiveBlur.
@@ -321,6 +396,10 @@ internal abstract class BackdropEffectScopeImpl :
         progRecordedRadiusX = Float.NaN
         progRecordedRadiusY = Float.NaN
         progRecordedExp = -1
+    }
+
+    fun apply(effects: BackdropEffectScope.() -> Unit) {
+        resetPassState()
         effects()
         // blur() bakes its sampling clamp from the padding at its call site. If a later effect
         // raised the padding, re-run once (padding only grows, so one pass converges) — otherwise
@@ -331,17 +410,7 @@ internal abstract class BackdropEffectScopeImpl :
             (blurBuiltPaddedW != expectedPaddedW || blurBuiltPaddedH != expectedPaddedH)
         ) {
             val finalPadding = padding
-            renderEffect = null
-            downscaleFactor = 1f
-            noiseCoefficient = 0f
-            blurBuiltPaddedW = Float.NaN
-            blurBuiltPaddedH = Float.NaN
-            progressivePreEffect = null
-            progressivePostBlend = null
-            progRecordedRadiusX = Float.NaN
-            progRecordedRadiusY = Float.NaN
-            progRecordedExp = -1
-            padding = finalPadding
+            resetPassState(initialPadding = finalPadding)
             effects()
         }
     }
@@ -351,17 +420,14 @@ internal abstract class BackdropEffectScopeImpl :
         fontScale = 1f
         size = Size.Unspecified
         layoutDirection = LayoutDirection.Ltr
-        padding = 0f
-        renderEffect = null
-        downscaleFactor = 1f
-        noiseCoefficient = 0f
-        blurBuiltPaddedW = Float.NaN
-        blurBuiltPaddedH = Float.NaN
+        resetPassState()
         cachedBlurRadiusX = Float.NaN
         cachedBlurRadiusY = Float.NaN
         cachedBlurSizeW = Float.NaN
         cachedBlurSizeH = Float.NaN
         cachedBlurScale = -1f
+        cachedBlurTintColor = Color.Unspecified
+        cachedBlurDitherCoeff = Float.NaN
         cachedBlurResult = null
         cachedBlendColors = null
         cachedBlendResult = null
@@ -392,15 +458,10 @@ internal abstract class BackdropEffectScopeImpl :
         cachedProgTintColor = Color.Unspecified
         cachedProgResult = null
         progressiveRampActive = false
-        progRecordedRadiusX = Float.NaN
-        progRecordedRadiusY = Float.NaN
-        progRecordedExp = -1
         progGradVecX = 0f
         progGradVecY = 0f
         progGradOffset = 0f
         progClampedCurve = 1f
-        progressivePreEffect = null
-        progressivePostBlend = null
         cachedNoiseChainInput = null
         cachedNoiseChainResult = null
         maxPadLeft = Float.POSITIVE_INFINITY

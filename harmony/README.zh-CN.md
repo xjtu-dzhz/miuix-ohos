@@ -8,7 +8,7 @@
 
 | 构建 | Kotlin | Compose | 其他版本 |
 | --- | --- | --- | --- |
-| 上游 73b8e854 | 2.5.0 | 1.13.0 | Gradle 9.9.4、AGP 9.5.3 |
+| 上游 7065441b | 2.5.0 | 1.13.0 | Gradle 9.9.4、AGP 9.5.3 |
 | 鸿蒙 | 2.4.21-0.1.0 | 1.12.0-0.1.0 | Gradle 9.6.1、Skiko 0.150.1-0.1.0、JDK 21 |
 | ArkUI 宿主 | ohosArm64、ohosX64 | @cpf-kmp-cmp/compose 1.12.0-0.1.0 | HarmonyOS API 17 起，按版本启用新窗口接口 |
 
@@ -145,7 +145,9 @@ GitHub Packages 通过 `enableGitHubPackages` 显式开启，默认关闭。CI �
   `HarmonyWindowState` 维护快照，`MiuixWindowController` 发送请求。先用 `info.supports(action)`
   判断能力，再根据系统回调确认结果。示例只管理一个单例 Ability，多窗口应用需按窗口分离上下文。
   宿主合并同一轮的窗口通知，首次同步后只发送有变化的快照。窗口铺满所在显示屏时才使用屏幕圆角，
-  浮窗按自身圆角和所在显示屏的密度换算。
+  浮窗内的控件按窗口自身圆角和所在显示屏的密度换算。将 `window.info.navigationCornerRadiusPx`
+  传给 `LocalNavSystemCornerRadiusPx`，浮窗、最大化窗口和分屏的导航转场圆角就会归零。
+  未接入这个值的宿主仍沿用原有窗口圆角。
 - 示例只在玻璃对话框或底部弹层打开时开始录制列表背景，等 `onDismissFinished` 再释放，忽略旧实例回调。
   毛玻璃和模糊可通过示例开关关闭。实际应用可根据设备帧耗时选用不透明背景。
   自由窗口依赖系统授权和窗口模式，手机不会展示不可用的桌面按钮。

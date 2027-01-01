@@ -63,11 +63,14 @@ import top.yukonga.miuix.kmp.blur.internal.DOWNSAMPLE_4X_SHADER
 import top.yukonga.miuix.kmp.blur.internal.NOISE_DITHER_SHADER
 import top.yukonga.miuix.kmp.blur.internal.PROGRESSIVE_SHARP_MASK_MAX_DP
 import top.yukonga.miuix.kmp.blur.internal.ShapeProvider
+import top.yukonga.miuix.kmp.blur.internal.backdropCoveredTexels
 import top.yukonga.miuix.kmp.blur.internal.backdropPaddedExtent
 import top.yukonga.miuix.kmp.blur.internal.backdropTextureSize
 import top.yukonga.miuix.kmp.blur.internal.chain
 import top.yukonga.miuix.kmp.blur.internal.computeProgressiveEdgePadding
 import top.yukonga.miuix.kmp.blur.internal.createProgressiveSharpOverlayEffect
+import top.yukonga.miuix.kmp.blur.internal.effectiveProgressiveOverlayTint
+import top.yukonga.miuix.kmp.blur.internal.preserveInputBounds
 import top.yukonga.miuix.kmp.blur.internal.progressiveMidSharpLoopRadius
 import top.yukonga.miuix.kmp.blur.internal.progressiveMidSharpThreshold
 import top.yukonga.miuix.kmp.blur.internal.progressiveSharpBandBounds
@@ -85,6 +88,7 @@ import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import top.yukonga.miuix.kmp.material.internal.awaitGraphicsResourceRefresh
 import top.yukonga.miuix.kmp.material.internal.graphicsResourceLifecycle
 import top.yukonga.miuix.kmp.material.internal.observeGraphicsResourceResets
+import top.yukonga.miuix.kmp.material.isOffscreenLayerCached
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -103,15 +107,11 @@ private const val EFFECT_TILE_OVERLAP_PX = (MAX_OFFSCREEN_PX - EFFECT_TILE_PX) /
 /** Float tolerance for "a box step lands exactly on the level". */
 private const val LEVEL_EPS = 1e-3f
 
-// The stack dither exists to break quantization staircases, which ~1 LSB (≈ 0.008 peak-to-peak)
-// already does; anything above only adds downscale-texel-sized grain that grows with the radius.
-private const val STACK_DITHER_MAX = 0.009f
-
 // Above this coefficient the noise is deliberate visible grain, which must land per screen pixel
-// to stay radius-independent — the full-resolution noise pass runs. At or below it the grain is
-// imperceptible and the capped stack dither alone covers anti-banding, so the round-trip is
-// skipped.
-private const val NOISE_GRAIN_THRESHOLD = 0.005f
+// to stay radius-independent — the full-resolution noise pass runs. At or below it the noise is
+// subtle anti-banding: it is inlined when running at 1x full resolution, and skipped on downscaled
+// passes to avoid both the full-resolution noiseLayer FBO round-trip and upscaled texel blotches.
+internal const val NOISE_GRAIN_THRESHOLD = 0.005f
 
 /**
  * Applies a backdrop effect to this composable.
@@ -464,7 +464,7 @@ private class DrawBackdropNode(
     var contentBlendMode by mutableStateOf(contentBlendMode)
 
     private fun needsOffscreenCompositing(size: Size, density: Density): Boolean = contentBlendMode != BlendMode.SrcOver ||
-        (pipelineRef?.requiresOffscreenCompositing(size, density) ?: hasDrawFront)
+        (pipelineRef?.requiresOffscreenCompositing(size, density) ?: (hasDrawFront || (progressiveGradient != null && isOffscreenLayerCached())))
 
     private val pipelineShape: () -> Shape = { pipelineRef!!.shape }
     private val pipelineEffects: BackdropEffectScope.() -> Unit = {
@@ -499,6 +499,7 @@ private class DrawBackdropNode(
     /** Layers + level parameters for rendering one downscale level. */
     private inner class LevelTarget {
         var mainLayer: GraphicsLayer? = null
+        var filteredLayer: GraphicsLayer? = null
         val cascadeLayers: MutableList<GraphicsLayer> = mutableListOf()
         var noiseLayer: GraphicsLayer? = null
         var downscaleFactor: Float = 1f
@@ -515,6 +516,13 @@ private class DrawBackdropNode(
         var pendingNoiseTy: Float = 0f
 
         val recordBackdropBlock: DrawScope.() -> Unit = { recordBackdrop(this@LevelTarget) }
+        val recordFilteredBlock: DrawScope.() -> Unit = {
+            val src = mainLayer
+            if (src != null) {
+                src.topLeft = IntOffset.Zero
+                drawLayer(src)
+            }
+        }
         val recordDownsampleBlock: DrawScope.() -> Unit = {
             val src = pendingDownsampleSource
             if (src != null) {
@@ -539,6 +547,8 @@ private class DrawBackdropNode(
         val dsKeys = arrayOf("", "")
         val dsW = intArrayOf(-1, -1)
         val dsH = intArrayOf(-1, -1)
+        val dsCoverW = intArrayOf(-1, -1)
+        val dsCoverH = intArrayOf(-1, -1)
         val dsEffects = arrayOfNulls<RenderEffect>(2)
         var noiseEffect: RenderEffect? = null
         var noiseEffectCoeff: Float = Float.NaN
@@ -561,15 +571,29 @@ private class DrawBackdropNode(
             for (i in cascadeLayers.indices) cascadeLayers[i].renderEffect = null
         }
 
-        /** Cached downsample effect for [slot]; rebuilt via [build] when [key]/[w]/[h] change. */
-        inline fun downsampleEffect(slot: Int, key: String, w: Int, h: Int, build: () -> RenderEffect): RenderEffect {
+        /** Cached downsample effect for [slot]; rebuilt via [build] when inputs change. */
+        inline fun downsampleEffect(
+            slot: Int,
+            key: String,
+            w: Int,
+            h: Int,
+            coverW: Int,
+            coverH: Int,
+            build: () -> RenderEffect,
+        ): RenderEffect {
             val cached = dsEffects[slot]
-            if (cached != null && dsKeys[slot] == key && dsW[slot] == w && dsH[slot] == h) return cached
+            if (cached != null && dsKeys[slot] == key && dsW[slot] == w && dsH[slot] == h &&
+                dsCoverW[slot] == coverW && dsCoverH[slot] == coverH
+            ) {
+                return cached
+            }
             return build().also {
                 dsEffects[slot] = it
                 dsKeys[slot] = key
                 dsW[slot] = w
                 dsH[slot] = h
+                dsCoverW[slot] = coverW
+                dsCoverH[slot] = coverH
             }
         }
 
@@ -583,10 +607,16 @@ private class DrawBackdropNode(
             }
         }
 
+        fun releaseFiltered() {
+            filteredLayer?.let { graphicsContext.releaseGraphicsLayer(it) }
+            filteredLayer = null
+        }
+
         fun release() {
             val ctx = graphicsContext
             mainLayer?.let { ctx.releaseGraphicsLayer(it) }
             mainLayer = null
+            releaseFiltered()
             for (cascade in cascadeLayers) ctx.releaseGraphicsLayer(cascade)
             cascadeLayers.clear()
             noiseLayer?.let { ctx.releaseGraphicsLayer(it) }
@@ -595,6 +625,8 @@ private class DrawBackdropNode(
             dsKeys.fill("")
             dsW.fill(-1)
             dsH.fill(-1)
+            dsCoverW.fill(-1)
+            dsCoverH.fill(-1)
             noiseEffect = null
             noiseEffectCoeff = Float.NaN
         }
@@ -644,6 +676,7 @@ private class DrawBackdropNode(
         private var cachedRadiusX = Float.NaN
         private var cachedRadiusY = Float.NaN
         private var cachedExp = -1
+        private var cachedTintColor = Color.Unspecified
         private var bandOffset = IntOffset.Zero
         private var bandTexSize = IntSize.Zero
 
@@ -658,6 +691,7 @@ private class DrawBackdropNode(
             threshold: Float,
             midDecay: Boolean,
             pre: RenderEffect?,
+            tintColor: Color = Color.Unspecified,
         ) {
             if (maxRX < 0.5f && maxRY < 0.5f) {
                 active = false
@@ -667,8 +701,10 @@ private class DrawBackdropNode(
             val isMaskMode = !midDecay && downScale == 1 && maxRX < maskThresholdPx && maxRY < maskThresholdPx
             val keyRX = if (isMaskMode) -1f else maxRX
             val keyRY = if (isMaskMode) -1f else maxRY
+            val effectiveTint = effectiveProgressiveOverlayTint(tintColor, threshold)
             if (cachedGradient != gradient || cachedW != sw || cachedH != sh ||
-                cachedPre !== pre || cachedRadiusX != keyRX || cachedRadiusY != keyRY || cachedExp != exp
+                cachedPre !== pre || cachedRadiusX != keyRX || cachedRadiusY != keyRY ||
+                cachedExp != exp || cachedTintColor != effectiveTint
             ) {
                 val dsFloat = downScale.toFloat()
                 val loopReach = if (isMaskMode) {
@@ -715,7 +751,10 @@ private class DrawBackdropNode(
                         curve = gradient.curve,
                         preEffect = pre,
                         scope = scope,
-                    )
+                        tintColor = effectiveTint,
+                    )?.let { base ->
+                        if (isMaskMode && pre == null) base else base.preserveInputBounds(texW.toFloat(), texH.toFloat())
+                    }
                 }
                 cachedGradient = gradient
                 cachedW = sw
@@ -724,6 +763,7 @@ private class DrawBackdropNode(
                 cachedRadiusX = keyRX
                 cachedRadiusY = keyRY
                 cachedExp = exp
+                cachedTintColor = effectiveTint
             }
             active = effect != null
         }
@@ -783,6 +823,7 @@ private class DrawBackdropNode(
             cachedRadiusX = Float.NaN
             cachedRadiusY = Float.NaN
             cachedExp = -1
+            cachedTintColor = Color.Unspecified
             bandOffset = IntOffset.Zero
             bandTexSize = IntSize.Zero
         }
@@ -855,11 +896,12 @@ private class DrawBackdropNode(
         val padL = target.padLeft
         val padT = target.padTop
         val level = target.downscaleFactor
-        val fullWidth = backdropPaddedExtent(size.width, padL, target.padRight).toInt()
-        val fullHeight = backdropPaddedExtent(size.height, padT, target.padBottom).toInt()
-        val effect = layer.renderEffect
+        val fullWidth = backdropPaddedExtent(size.width, padL, target.padRight)
+        val fullHeight = backdropPaddedExtent(size.height, padT, target.padBottom)
+        val effect = effectScope.renderEffect
         val longestSide = maxOf(fullWidth, fullHeight)
         if (level <= 1f && effect != null && longestSide > MAX_OFFSCREEN_PX) {
+            target.releaseFiltered()
             target.cascadeFirstStepScale = 1f
             drawFullResolutionTiles(target, effect, backdropTextureSize(fullWidth, fullHeight, 1f))
             return
@@ -875,10 +917,13 @@ private class DrawBackdropNode(
         if (level <= 1f) {
             target.cascadeFirstStepScale = 1f
             if (layer.renderEffect == null && padL == 0f && padT == 0f && target.padRight == 0f && target.padBottom == 0f) {
+                target.releaseFiltered()
                 recordBackdrop(target)
             } else {
-                recordLayer(layer, size = recordedSize(1f), block = target.recordBackdropBlock)
-                drawShiftedLayer(layer, padL, padT, 1f)
+                val texSize = recordedSize(1f)
+                recordLayer(layer, size = texSize, block = target.recordBackdropBlock)
+                val presented = presentFilteredLayer(target, layer, texSize)
+                drawShiftedLayer(presented, padL, padT, 1f)
             }
             return
         }
@@ -886,16 +931,20 @@ private class DrawBackdropNode(
         if (level <= 2.001f || longestSide > 2 * MAX_OFFSCREEN_PX) {
             // Record directly if the half-size cascade input would exceed the texture budget.
             target.cascadeFirstStepScale = level
-            recordLayer(layer, size = recordedSize(level), block = target.recordBackdropBlock)
-            drawUpscaledLayer(target, layer, level, padL, padT)
+            val texSize = recordedSize(level)
+            recordLayer(layer, size = texSize, block = target.recordBackdropBlock)
+            val presented = presentFilteredLayer(target, layer, texSize)
+            drawUpscaledLayer(target, presented, level, padL, padT)
             return
         }
 
         // Step 0: record the backdrop at half size (GPU bilinear, no shader).
+        // Only cache the 2x layer Offscreen on HWUI where the FBO is shared with midSharpOverlay;
+        // on Skiko Offscreen does not cache an FBO and would add redundant saveLayer round-trips.
         target.cascadeFirstStepScale = 2f
         var source = target.obtainCascade(0)
         var sourceSize = recordedSize(2f)
-        source.compositingStrategy = if (midSharpOverlay.active) {
+        source.compositingStrategy = if (midSharpOverlay.active && isOffscreenLayerCached()) {
             LayerCompositingStrategy.Offscreen
         } else {
             LayerCompositingStrategy.Auto
@@ -915,6 +964,8 @@ private class DrawBackdropNode(
                 slot = step,
                 source = source,
                 sourceSize = sourceSize,
+                sourceSampleWidth = backdropCoveredTexels(fullWidth, covered, sourceSize.width),
+                sourceSampleHeight = backdropCoveredTexels(fullHeight, covered, sourceSize.height),
                 dest = dest,
                 destSize = destSize,
                 scale = covered / next,
@@ -937,6 +988,8 @@ private class DrawBackdropNode(
                 slot = step,
                 source = source,
                 sourceSize = sourceSize,
+                sourceSampleWidth = backdropCoveredTexels(fullWidth, covered, sourceSize.width),
+                sourceSampleHeight = backdropCoveredTexels(fullHeight, covered, sourceSize.height),
                 dest = dest,
                 destSize = destSize,
                 scale = covered / next,
@@ -958,6 +1011,8 @@ private class DrawBackdropNode(
                 slot = step,
                 source = source,
                 sourceSize = sourceSize,
+                sourceSampleWidth = backdropCoveredTexels(fullWidth, covered, sourceSize.width),
+                sourceSampleHeight = backdropCoveredTexels(fullHeight, covered, sourceSize.height),
                 dest = layer,
                 destSize = recordedSize(level),
                 scale = covered / level,
@@ -966,12 +1021,43 @@ private class DrawBackdropNode(
             )
         }
 
-        drawUpscaledLayer(target, layer, level, padL, padT)
+        val presented = presentFilteredLayer(target, layer, recordedSize(level))
+        drawUpscaledLayer(target, presented, level, padL, padT)
+    }
+
+    /**
+     * Bakes [layer] into an unclipped `Offscreen` hardware layer at [texSize] on Android HWUI when
+     * the host layer is not already `Offscreen`, so spatial `RuntimeShader` effects (which report
+     * zero sample radius and lack a tile wrapper) evaluate over their full padded input even under
+     * ancestor clips or repeated backdrop reads.
+     */
+    private fun DrawScope.presentFilteredLayer(
+        target: LevelTarget,
+        layer: GraphicsLayer,
+        texSize: IntSize,
+    ): GraphicsLayer {
+        val hostUsesOffscreen = maxOf(size.width, size.height) <= MAX_OFFSCREEN_PX && needsOffscreenCompositing(size, this)
+        val needsCache = isOffscreenLayerCached() &&
+            !hostUsesOffscreen &&
+            effectScope.needsInputBoundsPreservation &&
+            layer.renderEffect != null &&
+            maxOf(texSize.width, texSize.height) <= MAX_OFFSCREEN_PX
+        if (!needsCache) {
+            target.releaseFiltered()
+            return layer
+        }
+        val cached = target.filteredLayer ?: graphicsContext.createGraphicsLayer().also {
+            it.compositingStrategy = LayerCompositingStrategy.Offscreen
+            target.filteredLayer = it
+        }
+        recordLayer(cached, size = texSize, block = target.recordFilteredBlock)
+        return cached
     }
 
     private class EffectTile(val layer: GraphicsLayer) {
         var sourceEffect: RenderEffect? = null
         var origin = IntOffset.Zero
+        var size = IntSize.Zero
         var lastUsedFrame = 0
     }
 
@@ -1005,12 +1091,18 @@ private class DrawBackdropNode(
                 val origin = IntOffset(sampleLeft, sampleTop)
                 val tile = effectTiles.getOrPut(IntOffset(left, top)) { EffectTile(graphicsContext.createGraphicsLayer()) }
                 tile.lastUsedFrame = frame
-                if (tile.sourceEffect !== effect || tile.origin != origin) {
-                    tile.layer.renderEffect = if (origin == IntOffset.Zero) effect else effect.withTileOrigin(sampleLeft.toFloat(), sampleTop.toFloat())
+                val tileSize = IntSize(sampleRight - sampleLeft, sampleBottom - sampleTop)
+                if (tile.sourceEffect !== effect || tile.origin != origin || tile.size != tileSize) {
+                    val base = if (origin == IntOffset.Zero) effect else effect.withTileOrigin(sampleLeft.toFloat(), sampleTop.toFloat())
+                    tile.layer.renderEffect = if (effectScope.needsInputBoundsPreservation) {
+                        base.preserveInputBounds(tileSize.width.toFloat(), tileSize.height.toFloat())
+                    } else {
+                        base
+                    }
                     tile.sourceEffect = effect
                     tile.origin = origin
+                    tile.size = tileSize
                 }
-                val tileSize = IntSize(sampleRight - sampleLeft, sampleBottom - sampleTop)
                 recordLayer(tile.layer, size = tileSize) {
                     clipRect(0f, 0f, tileSize.width.toFloat(), tileSize.height.toFloat()) {
                         translate(-sampleLeft.toFloat(), -sampleTop.toFloat()) {
@@ -1079,8 +1171,9 @@ private class DrawBackdropNode(
     private var stackDitherEffect: RenderEffect? = null
     private var stackDitherCoeff = Float.NaN
 
-    // True while the downscaled dither covers the noise duty (coefficient ≤ [NOISE_GRAIN_THRESHOLD]):
-    // the full-resolution noise round-trip is skipped.
+    // True when drawUpscaledLayer should skip its full-resolution noiseLayer pass (either because
+    // dither was already applied in the stack or because subtle anti-banding <= NOISE_GRAIN_THRESHOLD
+    // is omitted on downscaled passes to avoid both an extra FBO and magnified texel blotches).
     private var stackDitherChained = false
 
     private fun obtainStackDitherEffect(coeff: Float): RenderEffect {
@@ -1396,8 +1489,12 @@ private class DrawBackdropNode(
         if (effectScope.progressiveRampActive) {
             finalizeProgressiveRamp()
         } else {
-            stackDitherChained = maxOf(effectScope.size.width, effectScope.size.height) > MAX_OFFSCREEN_PX
-            chainFullResNoiseIfNeeded()
+            val stackDither = effectScope.effectiveStackDitherCoeff()
+            val skipFullResNoise = effectScope.noiseCoefficient <= NOISE_GRAIN_THRESHOLD
+            stackDitherChained = effectScope.inlineNoiseApplied || stackDither > 0f || skipFullResNoise
+            if (!effectScope.inlineNoiseApplied && stackDither > 0f) {
+                chainNoisePass(stackDither)
+            }
             midSharpOverlay.active = false
             sharpOverlay.active = false
             blurBasePadding = effectScope.padding
@@ -1406,8 +1503,46 @@ private class DrawBackdropNode(
             primary.padRight = effectScope.clippedPadRight
             primary.padBottom = effectScope.clippedPadBottom
         }
-        primary.mainLayer?.renderEffect = effectScope.renderEffect
         primary.downscaleFactor = effectScope.downscaleFactor.fastCoerceAtLeast(1f)
+        applyPrimaryRenderEffect(effectScope.renderEffect)
+    }
+
+    private var primaryWrappedSource: RenderEffect? = null
+    private var primaryWrappedCoverW = Float.NaN
+    private var primaryWrappedCoverH = Float.NaN
+    private var primaryWrappedResult: RenderEffect? = null
+
+    private fun applyPrimaryRenderEffect(effect: RenderEffect?) {
+        val layer = primary.mainLayer ?: return
+        if (effect == null || !effectScope.needsInputBoundsPreservation) {
+            layer.renderEffect = effect
+            return
+        }
+        val level = primary.downscaleFactor
+        val fullW = backdropPaddedExtent(effectScope.size.width, primary.padLeft, primary.padRight)
+        val fullH = backdropPaddedExtent(effectScope.size.height, primary.padTop, primary.padBottom)
+        if (level <= 1f && maxOf(fullW, fullH) > MAX_OFFSCREEN_PX) {
+            layer.renderEffect = effect
+            return
+        }
+        val texSize = backdropTextureSize(fullW, fullH, level)
+        val coverW = texSize.width.toFloat()
+        val coverH = texSize.height.toFloat()
+        val wrapped = if (primaryWrappedResult != null &&
+            primaryWrappedSource === effect &&
+            primaryWrappedCoverW == coverW &&
+            primaryWrappedCoverH == coverH
+        ) {
+            primaryWrappedResult
+        } else {
+            effect.preserveInputBounds(coverW, coverH).also {
+                primaryWrappedSource = effect
+                primaryWrappedCoverW = coverW
+                primaryWrappedCoverH = coverH
+                primaryWrappedResult = it
+            }
+        }
+        layer.renderEffect = wrapped
     }
 
     private fun rebuildPrimaryProgressiveEffect(
@@ -1426,12 +1561,7 @@ private class DrawBackdropNode(
         val post = progPostEffect
         val postBlend = progRampBlend
         val inlineTint = postBlend.singleSrcOverColorOrUnspecified()
-        val noiseCoeff = scope.noiseCoefficient
-        val ditherCoeff = if (exp > 0 && noiseCoeff > 0f && noiseCoeff <= NOISE_GRAIN_THRESHOLD) {
-            minOf(noiseCoeff * 2f, STACK_DITHER_MAX)
-        } else {
-            0f
-        }
+        val ditherCoeff = if (exp == 0) scope.noiseCoefficient else 0f
         val inlineDitherCoeff = if (post == null && (postBlend == null || inlineTint != Color.Unspecified)) ditherCoeff else 0f
         val blurEffect = obtainProgressiveBlurEffect(
             scope = scope,
@@ -1464,7 +1594,7 @@ private class DrawBackdropNode(
             chain = chain?.chain(obtainStackDitherEffect(ditherCoeff))
         }
         scope.renderEffect = chain
-        primary.mainLayer?.renderEffect = chain
+        applyPrimaryRenderEffect(chain)
     }
 
     private var progPostEffect: RenderEffect? = null
@@ -1472,8 +1602,9 @@ private class DrawBackdropNode(
 
     /**
      * Progressive mode: chains pre-blur effects, the separable H/V progressive loop blur, folded
-     * ramp blend colors, and dither on [primary]; when `exp > 0` and safe to overlay, drives a
-     * narrow 1× clear-end band in [sharpLayer] for a ghost-free pixel-sharp transition.
+     * ramp blend colors, and dither on [primary]; when `exp > 0` and safe to overlay, drives
+     * band-limited overlays in [midSharpOverlay] (`2×` when `exp >= 2`) and [sharpOverlay] (`1×`)
+     * with any inline tint folded in for a ghost-free pixel-sharp transition.
      */
     private fun finalizeProgressiveRamp() {
         val scope = effectScope
@@ -1482,10 +1613,10 @@ private class DrawBackdropNode(
         val rY = scope.progRecordedRadiusY
         val exp = scope.progRecordedExp
         if (gradient == null || rX.isNaN() || rY.isNaN() || exp < 0) {
-            chainFullResNoiseIfNeeded()
+            stackDitherChained = false
+            chainFullResStackNoiseIfNeeded()
             midSharpOverlay.active = false
             sharpOverlay.active = false
-            stackDitherChained = false
             progPostEffect = null
             progRampBlend = null
             primary.padLeft = scope.padding
@@ -1557,12 +1688,7 @@ private class DrawBackdropNode(
         primary.padBottom = padB
 
         val inlineTint = postBlend.singleSrcOverColorOrUnspecified()
-        val noiseCoeff = scope.noiseCoefficient
-        val ditherCoeff = if (exp > 0 && noiseCoeff > 0f && noiseCoeff <= NOISE_GRAIN_THRESHOLD) {
-            minOf(noiseCoeff * 2f, STACK_DITHER_MAX)
-        } else {
-            0f
-        }
+        val ditherCoeff = if (exp == 0) scope.noiseCoefficient else 0f
         val inlineDitherCoeff = if (post == null && (postBlend == null || inlineTint != Color.Unspecified)) ditherCoeff else 0f
         val blurEffect = obtainProgressiveBlurEffect(
             scope = scope,
@@ -1593,20 +1719,16 @@ private class DrawBackdropNode(
         }
         scope.renderEffect = chain
         if (exp == 0) {
-            chainFullResNoiseIfNeeded()
-            stackDitherChained = false
+            stackDitherChained = inlineDitherCoeff > 0f && blurEffect != null
+            if (!stackDitherChained) {
+                chainFullResStackNoiseIfNeeded()
+            }
             midSharpOverlay.active = false
             sharpOverlay.active = false
             return
         }
-        if (ditherCoeff > 0f) {
-            if (blurEffect == null || inlineDitherCoeff == 0f) {
-                scope.renderEffect = scope.renderEffect?.chain(obtainStackDitherEffect(ditherCoeff))
-            }
-            stackDitherChained = true
-        } else {
-            stackDitherChained = false
-        }
+        stackDitherChained = scope.noiseCoefficient <= NOISE_GRAIN_THRESHOLD ||
+            maxOf(scope.size.width, scope.size.height) > MAX_OFFSCREEN_PX
 
         if (post != null || contentBlendMode != BlendMode.SrcOver) {
             midSharpOverlay.active = false
@@ -1627,6 +1749,7 @@ private class DrawBackdropNode(
                 threshold = progressiveMidSharpThreshold(exp),
                 midDecay = true,
                 pre = pre,
+                tintColor = inlineTint,
             )
         } else {
             midSharpOverlay.active = false
@@ -1642,17 +1765,17 @@ private class DrawBackdropNode(
             threshold = progressiveSharpThreshold(exp),
             midDecay = false,
             pre = pre,
+            tintColor = inlineTint,
         )
     }
 
     /**
-     * Chains noise into the RenderEffect at full resolution or when the full-resolution noise
-     * layer would exceed the texture budget. Other paths defer it to [drawUpscaledLayer].
-     * Cached on input identity + coefficient, so repeated [updateEffects] runs don't allocate.
+     * Chains noise into the RenderEffect when running at full resolution (`downscaleFactor <= 1f`);
+     * downscaled progressive paths without folded noise defer it to [drawUpscaledLayer].
      */
-    private fun chainFullResNoiseIfNeeded() {
+    private fun chainFullResStackNoiseIfNeeded() {
         val noiseCoeff = effectScope.noiseCoefficient
-        if (noiseCoeff > 0f && (effectScope.downscaleFactor <= 1f || stackDitherChained)) {
+        if (noiseCoeff > 0f && effectScope.downscaleFactor <= 1f) {
             chainNoisePass(noiseCoeff)
         }
     }
@@ -1688,19 +1811,23 @@ private class DrawBackdropNode(
         slot: Int,
         source: GraphicsLayer,
         sourceSize: IntSize,
+        sourceSampleWidth: Int,
+        sourceSampleHeight: Int,
         dest: GraphicsLayer,
         destSize: IntSize,
         scale: Float,
         shaderKey: String,
         shaderSrc: String,
     ) {
-        source.renderEffect = target.downsampleEffect(slot, shaderKey, sourceSize.width, sourceSize.height) {
+        val coverW = maxOf(sourceSize.width, ceil(destSize.width / scale).toInt())
+        val coverH = maxOf(sourceSize.height, ceil(destSize.height / scale).toInt())
+        source.renderEffect = target.downsampleEffect(slot, shaderKey, sourceSampleWidth, sourceSampleHeight, coverW, coverH) {
             runtimeShaderEffect(
                 runtimeShader = effectScope.obtainRuntimeShader(shaderKey, shaderSrc).apply {
-                    setFloatUniform("maxCoord", sourceSize.width - 0.5f, sourceSize.height - 0.5f)
+                    setFloatUniform("maxCoord", sourceSampleWidth - 0.5f, sourceSampleHeight - 0.5f)
                 },
                 uniformShaderName = "child",
-            )
+            ).preserveInputBounds(coverW.toFloat(), coverH.toFloat())
         }
         target.pendingDownsampleSource = source
         target.pendingDownsampleScale = scale
@@ -1785,6 +1912,10 @@ private class DrawBackdropNode(
         releaseTiledSurfaceLayer()
         releaseEffectTiles()
         primary.release()
+        primaryWrappedSource = null
+        primaryWrappedCoverW = Float.NaN
+        primaryWrappedCoverH = Float.NaN
+        primaryWrappedResult = null
         midSharpOverlay.release()
         sharpOverlay.release()
         stackDitherEffect = null
@@ -1810,7 +1941,7 @@ private class DrawBackdropNode(
     }
 }
 
-private fun BlurColors?.singleSrcOverColorOrUnspecified(): Color {
+internal fun BlurColors?.singleSrcOverColorOrUnspecified(): Color {
     if (this == null || blendColors.size != 1) return Color.Unspecified
     val entry = blendColors[0]
     if (entry.mode != BlurBlendMode.SrcOver) return Color.Unspecified
