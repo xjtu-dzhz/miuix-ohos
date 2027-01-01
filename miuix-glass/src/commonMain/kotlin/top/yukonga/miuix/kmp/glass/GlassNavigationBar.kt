@@ -1,7 +1,7 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 
-@file:OptIn(InternalGraphicsResourceApi::class)
+@file:OptIn(InternalGraphicsResourceApi::class, InternalNavigationBarApi::class)
 
 package top.yukonga.miuix.kmp.glass
 
@@ -9,7 +9,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -86,7 +85,9 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BadgedBox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.badgeBounds
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.internal.InternalNavigationBarApi
 import top.yukonga.miuix.kmp.material.EdgeStroke
 import top.yukonga.miuix.kmp.material.GlassCapsule
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -99,7 +100,6 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import top.yukonga.miuix.kmp.material.internal.rememberGraphicsResourceGeneration
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -421,11 +421,7 @@ fun GlassNavigationBar(
                     stroke = stroke,
                     shadow = shadow,
                     shading = false,
-                    fallback = if (backdrop == null || !isRuntimeShaderSupported()) {
-                        Modifier.background(MiuixTheme.colorScheme.surfaceContainer)
-                    } else {
-                        null
-                    },
+                    fallback = glassBarFallback(backdrop),
                 )
                 .onSizeChanged { barWidthState.intValue = it.width }
                 .then(
@@ -627,6 +623,7 @@ private fun androidx.compose.foundation.layout.RowScope.GlassNavigationBarItemCo
         modifier = Modifier
             .weight(1f)
             .heightIn(min = height)
+            .then(if (item.badge != null) Modifier.badgeBounds() else Modifier)
             .graphicsLayer { this.alpha = pressAlpha.value }
             .padding(
                 horizontal = GlassNavigationBarDefaults.IndicatorOverhang,

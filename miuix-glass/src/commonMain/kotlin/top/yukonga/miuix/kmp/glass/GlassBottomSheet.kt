@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -34,11 +35,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlurBand
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.internal.GlassHeaderContext
 import top.yukonga.miuix.kmp.glass.internal.LocalGlassHeaderContext
@@ -51,10 +49,9 @@ import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private val SheetHeaderProgressiveGradient = ProgressiveBlur.Top.copy(curve = 0.25f)
 
 /**
  * A Scaffold-hosted glass bottom sheet with an animated scrim, drag dismissal and predictive Back.
@@ -121,11 +118,7 @@ fun GlassBottomSheet(
     dragHandleColor: Color = BottomSheetDefaults.dragHandleColor(),
     material: GlassMaterial = GlassBottomSheetDefaults.material(),
     stroke: EdgeStroke? = GlassBottomSheetDefaults.stroke(),
-    containerColor: Color = if (backdrop != null && isRuntimeShaderSupported()) {
-        MiuixTheme.colorScheme.background
-    } else {
-        GlassBottomSheetDefaults.containerColor()
-    },
+    containerColor: Color = GlassBottomSheetDefaults.containerColor(),
     dimColor: Color = GlassBottomSheetDefaults.ScrimColor,
     onDismissFinished: (() -> Unit)? = null,
     scrollOffset: (() -> Float)? = null,
@@ -139,13 +132,36 @@ fun GlassBottomSheet(
         }
     }
     if (!progressiveBlur) {
+        val buttonSize = GlassBottomSheetDefaults.ButtonSize
+        val buttonShape = remember(buttonSize) { GlassShape(buttonSize / 2) }
+        val buttonMaterial = GlassBottomSheetDefaults.buttonMaterial()
+        val buttonFill = GlassBottomSheetDefaults.buttonFill()
+        val restingHeaderContext = remember(backdrop, buttonMaterial, buttonSize, buttonShape, buttonFill) {
+            GlassHeaderContext(
+                backdrop = backdrop,
+                buttonBackdrop = backdrop,
+                material = buttonMaterial,
+                underlayMaterial = null,
+                buttonUnderlayMaterial = null,
+                floating = false,
+                alpha = 1f,
+                materialProgress = RestingMaterialProgress,
+                keepMaterial = false,
+                style = GlassDefaults.Style,
+                size = buttonSize,
+                shape = buttonShape,
+                fill = buttonFill,
+                stroke = null,
+                shadow = null,
+            )
+        }
         BottomSheetOverlayLayout(
             show = show,
             modifier = modifier,
             title = title,
-            startAction = startAction,
-            endAction = endAction,
-            headerBottomContent = headerBottomContent,
+            startAction = rememberHeaderAction(restingHeaderContext, startAction),
+            endAction = rememberHeaderAction(restingHeaderContext, endAction),
+            headerBottomContent = rememberHeaderContent(restingHeaderContext, headerBottomContent),
             backgroundColor = containerColor,
             enableWindowDim = enableWindowDim,
             cornerRadius = cornerRadius,
@@ -184,16 +200,14 @@ fun GlassBottomSheet(
     }
     val density = LocalDensity.current
     val overhangPx = with(density) { GlassBottomSheetDefaults.ProgressiveBlurOverhang.roundToPx().coerceAtLeast(0) }
-    val blendColors = remember(containerColor) {
-        listOf(BlendColorEntry(containerColor.copy(alpha = 0.2f)))
-    }
-    val scrimBrush = remember(containerColor) {
+    val scrimColor = MiuixTheme.colorScheme.surfaceContainer
+    val scrimBrush = remember(scrimColor) {
         Brush.verticalGradient(
-            0f to containerColor.copy(alpha = 0.50f),
-            0.25f to containerColor.copy(alpha = 0.44f),
-            0.5f to containerColor.copy(alpha = 0.32f),
-            0.75f to containerColor.copy(alpha = 0.16f),
-            0.9f to containerColor.copy(alpha = 0.05f),
+            0f to scrimColor.copy(alpha = 0.36f),
+            0.25f to scrimColor.copy(alpha = 0.31f),
+            0.5f to scrimColor.copy(alpha = 0.22f),
+            0.75f to scrimColor.copy(alpha = 0.11f),
+            0.9f to scrimColor.copy(alpha = 0.03f),
             1f to Color.Transparent,
         )
     }
@@ -248,33 +262,9 @@ fun GlassBottomSheet(
             shadow = GlassShadows.Regular,
         )
     }
-    val wrappedStartAction: (@Composable () -> Unit)? = remember(startAction, headerContext) {
-        startAction?.let { action ->
-            {
-                CompositionLocalProvider(LocalGlassHeaderContext provides headerContext) {
-                    action()
-                }
-            }
-        }
-    }
-    val wrappedEndAction: (@Composable () -> Unit)? = remember(endAction, headerContext) {
-        endAction?.let { action ->
-            {
-                CompositionLocalProvider(LocalGlassHeaderContext provides headerContext) {
-                    action()
-                }
-            }
-        }
-    }
-    val wrappedHeaderBottomContent: @Composable () -> Unit = remember(headerBottomContent, headerContext) {
-        {
-            CompositionLocalProvider(LocalGlassHeaderContext provides headerContext) {
-                headerBottomContent()
-            }
-        }
-    }
-    val blurColors = BlurDefaults.blurColors(blendColors = blendColors)
-
+    val wrappedStartAction = rememberHeaderAction(headerContext, startAction)
+    val wrappedEndAction = rememberHeaderAction(headerContext, endAction)
+    val wrappedHeaderBottomContent = rememberHeaderContent(headerContext, headerBottomContent)
     val panelSurface: @Composable BottomSheetSurfaceScope.() -> Modifier =
         glassBottomSheetPanelSurface(backdrop, material, containerColor)
     val foregroundSurface: @Composable BottomSheetSurfaceScope.() -> Modifier =
@@ -296,7 +286,7 @@ fun GlassBottomSheet(
             }
         }
     val headerBackground: @Composable (scrollOffset: () -> Float, headerHeightPx: () -> Int) -> Unit =
-        remember(sheetSceneBackdrop, maskProgress, overhangPx, blurColors, containerColor, scrimBrush) {
+        remember(sheetSceneBackdrop, maskProgress, overhangPx, containerColor, scrimBrush) {
             { scrollOffset, headerHeightPx ->
                 LaunchedEffect(scrollOffset, headerSession) {
                     snapshotFlow { scrollOffset() > 0.5f }
@@ -320,13 +310,12 @@ fun GlassBottomSheet(
                         }
                         .then(
                             if (sheetSceneBackdrop != null) {
+                                @OptIn(InternalGraphicsResourceApi::class)
                                 Modifier
-                                    .progressiveTextureBlur(
+                                    .progressiveTextureBlurBand(
                                         backdrop = sheetSceneBackdrop,
                                         shape = RectangleShape,
-                                        gradient = SheetHeaderProgressiveGradient,
                                         blurRadius = GlassBottomSheetDefaults.ProgressiveBlurRadius.value,
-                                        colors = blurColors,
                                         enabled = bandActive,
                                     )
                                     .drawBehind {
@@ -384,4 +373,34 @@ fun GlassBottomSheet(
         scrollOffset = scrollOffset,
         content = sheetContent,
     )
+}
+
+private val RestingMaterialProgress: State<Float> = object : State<Float> {
+    override val value: Float = 0f
+}
+
+@Composable
+private fun rememberHeaderAction(
+    headerContext: GlassHeaderContext,
+    action: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? = remember(action, headerContext) {
+    action?.let { slot ->
+        {
+            CompositionLocalProvider(LocalGlassHeaderContext provides headerContext) {
+                slot()
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberHeaderContent(
+    headerContext: GlassHeaderContext,
+    content: @Composable () -> Unit,
+): @Composable () -> Unit = remember(content, headerContext) {
+    {
+        CompositionLocalProvider(LocalGlassHeaderContext provides headerContext) {
+            content()
+        }
+    }
 }

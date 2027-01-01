@@ -46,20 +46,51 @@ internal const val MAX_BLEND_LAYERS = 8
  * @param radiusX Horizontal blur radius in pixels.
  * @param radiusY Vertical blur radius in pixels. Defaults to [radiusX].
  */
-fun BackdropEffectScope.blur(radiusX: Float, radiusY: Float = radiusX) = blur(radiusX, radiusY, fitFullBackdrop = false)
+fun BackdropEffectScope.blur(radiusX: Float, radiusY: Float = radiusX) {
+    blur(
+        radiusX = radiusX,
+        radiusY = radiusY,
+        fitFullBackdrop = false,
+        inlineTint = Color.Unspecified,
+        foldStackDither = false,
+    )
+}
 
-/** Keeps the full input in one texture for shaders that read across the surface. */
+/**
+ * Internal blur entry point supporting [fitFullBackdrop] (keeps the full input in one texture for
+ * shaders that sample across the surface) and [foldStackDither] (folds eligible stack dithering
+ * into the final blur pass).
+ */
 @InternalGraphicsResourceApi
-fun BackdropEffectScope.blurWithFullBackdrop(radius: Float) = blur(radius, radius, fitFullBackdrop = true)
+fun BackdropEffectScope.blurBackdrop(
+    radius: Float,
+    fitFullBackdrop: Boolean = false,
+    foldStackDither: Boolean = false,
+) {
+    blur(
+        radiusX = radius,
+        radiusY = radius,
+        fitFullBackdrop = fitFullBackdrop,
+        inlineTint = Color.Unspecified,
+        foldStackDither = foldStackDither,
+    )
+}
 
-private fun BackdropEffectScope.blur(radiusX: Float, radiusY: Float, fitFullBackdrop: Boolean) {
-    if (!isRuntimeShaderSupported()) return
+@OptIn(InternalGraphicsResourceApi::class)
+private fun BackdropEffectScope.blur(
+    radiusX: Float,
+    radiusY: Float,
+    fitFullBackdrop: Boolean,
+    inlineTint: Color,
+    foldStackDither: Boolean,
+): Boolean {
+    if (!isRuntimeShaderSupported()) return false
     if (radiusX <= 0f && radiusY <= 0f) {
         if (fitFullBackdrop) {
             val longestSide = maxOf(size.width, size.height)
             downscaleFactor = maxOf(downscaleFactor, (longestSide + 2f * padding) / MAX_OFFSCREEN_PX)
         }
-        return
+        return false
     }
     val scope = impl
     val sigmaX = radiusX * BLUR_RADIUS_TO_SIGMA
@@ -96,12 +127,17 @@ private fun BackdropEffectScope.blur(radiusX: Float, radiusY: Float, fitFullBack
     scope.blurBuiltPaddedW = paddedW
     scope.blurBuiltPaddedH = paddedH
 
+    downscaleFactor = scale
+    val ditherCoeff = if (foldStackDither) inlineStackDitherCoeff() else 0f
+
     val effect = if (scope.cachedBlurResult != null &&
         scope.cachedBlurRadiusX == radiusX &&
         scope.cachedBlurRadiusY == radiusY &&
         scope.cachedBlurSizeW == paddedW &&
         scope.cachedBlurSizeH == paddedH &&
-        scope.cachedBlurScale == scale
+        scope.cachedBlurScale == scale &&
+        scope.cachedBlurTintColor == inlineTint &&
+        scope.cachedBlurDitherCoeff == ditherCoeff
     ) {
         scope.cachedBlurResult
     } else {
@@ -113,18 +149,25 @@ private fun BackdropEffectScope.blur(radiusX: Float, radiusY: Float, fitFullBack
             adjustedVarianceForScale(sigmaY * sigmaY, scale),
             Size(paddedW, paddedH),
             scope,
+            tintColor = inlineTint,
+            ditherCoeff = ditherCoeff,
         ).also {
             scope.cachedBlurRadiusX = radiusX
             scope.cachedBlurRadiusY = radiusY
             scope.cachedBlurSizeW = paddedW
             scope.cachedBlurSizeH = paddedH
             scope.cachedBlurScale = scale
+            scope.cachedBlurTintColor = inlineTint
+            scope.cachedBlurDitherCoeff = ditherCoeff
             scope.cachedBlurResult = it
         }
-    } ?: return
+    }
+    if (effect == null) return false
 
-    downscaleFactor = scale
+    if (ditherCoeff > 0f) scope.inlineNoiseApplied = true
+    scope.needsInputBoundsPreservation = true
     renderEffect = renderEffect?.chain(effect) ?: effect
+    return true
 }
 
 /**
@@ -189,11 +232,13 @@ fun BackdropEffectScope.progressiveBlur(
         scope.progressivePreEffect = renderEffect
         renderEffect = null
         downscaleFactor = scale
+        if (rX > 0f || rY > 0f) scope.needsInputBoundsPreservation = true
         return
     }
 
     val effect = obtainProgressiveBlurEffect(scope, rX, rY, exp, gradient) ?: return
     downscaleFactor = scale
+    scope.needsInputBoundsPreservation = true
     renderEffect = renderEffect?.chain(effect) ?: effect
 }
 
@@ -440,6 +485,7 @@ private fun RuntimeShader.setBlendLayerUniforms(scope: BackdropEffectScopeImpl, 
  * @param noiseCoefficient Noise dithering coefficient. 0 disables noise.
  * @param colors Color adjustments and blend layers applied after blur.
  */
+@OptIn(InternalGraphicsResourceApi::class)
 fun BackdropEffectScope.textureBlurEffect(
     blurRadiusX: Float,
     blurRadiusY: Float = blurRadiusX,
@@ -450,8 +496,18 @@ fun BackdropEffectScope.textureBlurEffect(
     val clampedY = blurRadiusY.fastCoerceIn(0f, BlurDefaults.MaxBlurRadius)
     noiseDither(noiseCoefficient)
     colorControls(colors.brightness, colors.contrast, colors.saturation)
-    blur(clampedX * density, clampedY * density)
-    blendColors(colors)
+    val singleTint = colors.singleSrcOverColorOrUnspecified()
+    val canFoldPost = colors.blendColors.isEmpty() || singleTint != Color.Unspecified
+    val blurred = blur(
+        radiusX = clampedX * density,
+        radiusY = clampedY * density,
+        fitFullBackdrop = false,
+        inlineTint = singleTint,
+        foldStackDither = canFoldPost,
+    )
+    if (!blurred || singleTint == Color.Unspecified) {
+        blendColors(colors)
+    }
 }
 
 /**

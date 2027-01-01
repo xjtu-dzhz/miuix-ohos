@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.EdgeStroke
 import top.yukonga.miuix.kmp.material.GlassMaterial
@@ -91,9 +91,10 @@ internal fun GlassBottomSheetDemo(
                 modifier = Modifier.padding(start = 12.dp),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                    imageVector = MiuixIcons.Symbol.Close.toImageVector(),
                     contentDescription = "Close",
                     tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
@@ -106,6 +107,7 @@ internal fun GlassBottomSheetDemo(
                     imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                     contentDescription = "Confirm",
                     tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
@@ -210,20 +212,22 @@ internal fun GlassHalfBottomSheetDemo(
         material = material,
         stroke = stroke,
         startAction = {
-            IconButton(onClick = onDismissRequest) {
+            GlassIconButton(onClick = onDismissRequest) {
                 Icon(
-                    imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
+                    imageVector = MiuixIcons.Symbol.Close.toImageVector(),
                     contentDescription = "Close",
                     tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },
         endAction = {
-            IconButton(onClick = onDismissRequest) {
+            GlassIconButton(onClick = onDismissRequest) {
                 Icon(
                     imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                     contentDescription = "Confirm",
                     tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(28.dp),
                 )
             }
         },

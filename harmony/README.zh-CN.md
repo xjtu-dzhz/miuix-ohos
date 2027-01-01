@@ -8,7 +8,7 @@
 
 | 构建 | Kotlin | Compose | 其他版本 |
 | --- | --- | --- | --- |
-| 上游 73b8e854 | 2.5.0 | 1.13.0 | Gradle 9.9.4、AGP 9.5.3 |
+| 上游 7065441b | 2.5.0 | 1.13.0 | Gradle 9.9.4、AGP 9.5.3 |
 | 鸿蒙 | 2.4.21-0.1.0 | 1.12.0-0.1.0 | Gradle 9.6.1、Skiko 0.150.1-0.1.0、JDK 21 |
 | ArkUI 宿主 | ohosArm64、ohosX64 | @cpf-kmp-cmp/compose 1.12.0-0.1.0 | HarmonyOS API 17 起，按版本启用新窗口接口 |
 

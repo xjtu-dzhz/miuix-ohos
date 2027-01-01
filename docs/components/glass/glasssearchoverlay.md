@@ -110,7 +110,7 @@ GlassSearchOverlay(
 | stroke | EdgeStroke? | GlassSearchOverlayDefaults.stroke() | Edge stroke along the glass capsules |
 | shadow | GlassShadow? | GlassSearchOverlayDefaults.shadow() | Drop shadow behind the glass capsules |
 | searchIcon | ImageVector | MiuixIcons.Symbol.Search.toImageVector(defaultSize = 20.dp) | Leading search icon |
-| closeIcon | ImageVector | MiuixIcons.Symbol.Close1.toImageVector() | Cancel icon beside the input |
+| closeIcon | ImageVector | MiuixIcons.Symbol.Close.toImageVector() | Cancel icon beside the input |
 | queryState | TextFieldState | rememberTextFieldState() | Text state of the search input. Hoist it to read or set the query (e.g. fill in a recent search); the overlay clears it whenever `expanded` changes |
 | content | @Composable ColumnScope.(String) -> Unit | `{}` | Search result content receiving the current query string |
 
@@ -121,7 +121,7 @@ GlassSearchOverlay(
 | BarHeight | Dp | `44.dp` |
 | HorizontalPadding | Dp | `GlassTopAppBarDefaults.HorizontalPadding` |
 | VerticalPadding | Dp | `4.dp` |
-| ProgressiveBlurOverhang | Dp | `24.dp` |
+| ProgressiveBlurOverhang | Dp | `GlassTopAppBarDefaults.ProgressiveBlurOverhang` (`18.dp`) |
 | material() | GlassMaterial | `GlassNavigationRailDefaults.material()` |
 | stroke() | EdgeStroke? | `GlassNavigationRailDefaults.stroke()` |
 | shadow() | GlassShadow | `GlassShadows.Float` |
