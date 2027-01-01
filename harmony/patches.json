@@ -20,7 +20,7 @@
   "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/GlassTransformPopup.kt": "a7059b2151779833f899824a011e13378040f61d4b54293eef667930fd09b949",
   "miuix-glass/src/commonMain/kotlin/top/yukonga/miuix/kmp/glass/internal/GlassShader.kt": "d3ce107880816a1279199729dad0c9f7defc24b9c9334cc8165eab36fb2edf53",
   "miuix-material/src/commonMain/kotlin/top/yukonga/miuix/kmp/material/TiltLight.kt": "8b2e621b738b8dde0865e52ffb4241eb23d466f53634f1765ec9588c3b2e9a17",
-  "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt": "adaee602c80b7205a487f4f673efaa29a8bfb823fe94282a5753c1e23370b0b2",
+  "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/core/NavDisplay.kt": "a9f0014c8eea112c4e9db49b12e682da4aab6ef72da9ded7448012241638b210",
   "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/runtime/NavPresentation.kt": "584ce5d193294723b22707212f54b1db73e3e1633a3e1bc0f82cb8a7f3dbd7bd",
   "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/runtime/NavSettleEasing.kt": "0de3374c642bfe17d13019476232681499bd8d596d00a24e4bf002d54bbcab71",
   "miuix-nav/src/commonMain/kotlin/top/yukonga/miuix/kmp/nav/transition/internal/NavConcavePolygon.kt": "029f38cc130aaca8b5fd66569b9eb01cbb2e966020bf9460fef15e8d4251fba8",
